@@ -1,0 +1,29 @@
+# --- Data governance: no MIMIC-IV data, derived data, models or run outputs in git ---
+/data/
+/outputs/
+*.duckdb
+*.duckdb.wal
+*.parquet
+*.csv
+*.csv.gz
+*.sqlite
+*.sqlite3
+*.db
+*.pkl
+*.joblib
+.env
+.env.*
+!.env.example
+# synthetic fixtures are the only data allowed in the repo
+!tests/fixtures/**
+
+# --- Python / tooling ---
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+.ipynb_checkpoints/

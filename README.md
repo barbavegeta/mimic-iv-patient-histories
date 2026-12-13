@@ -1,0 +1,25 @@
+# MIMIC-IV patient histories
+
+Patient-level histories reconciled across the patient, admission, ICU-stay, transfer and event levels of
+MIMIC-IV hospital records, and a pre-specified prognostic model built on them.
+
+MIMIC-IV is credentialed data. All code is developed and tested on the open
+[MIMIC-IV Clinical Database Demo v2.2](https://physionet.org/content/mimic-iv-demo/2.2/) and on synthetic
+fixtures. Full-data runs happen only on a credentialed user's machine and write small-cell-suppressed
+aggregate outputs. No data, derived data or fitted models are stored in this repository.
+
+- Dataset assessment: [docs/01_dataset_assessment.md](docs/01_dataset_assessment.md)
+- Inventory and reconciliation profile of the demo: [reports/demo/inventory.md](reports/demo/inventory.md)
+
+## Development
+
+```sh
+uv sync                      # pinned environment (Python 3.12, DuckDB 1.4.5 LTS)
+uv run pre-commit install    # refuse data, model and archive files at commit time
+
+uv run mimic-histories fetch-demo                     # download + SHA-256-verify the open demo v2.2
+uv run mimic-histories build-db --mimic-version demo-2.2 \
+    --data-dir data/demo/mimic-iv-demo-2.2 --db data/demo/mimic_iv_demo_2.2.duckdb
+uv run mimic-histories inventory                      # writes reports/demo/inventory.{yaml,md}
+uv run pytest
+```

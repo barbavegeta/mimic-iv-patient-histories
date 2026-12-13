@@ -1,0 +1,30 @@
+[project]
+name = "mimic-iv-patient-histories"
+version = "0.1.0"
+description = "Patient-level histories reconciled across patient, admission, stay, transfer and event levels in MIMIC-IV, for pre-specified prognostic modelling"
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "duckdb==1.4.5",
+    "pyyaml==6.0.4",
+]
+
+[project.scripts]
+mimic-histories = "mimic_histories.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pre-commit==4.7.0",
+]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mimic_histories"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
