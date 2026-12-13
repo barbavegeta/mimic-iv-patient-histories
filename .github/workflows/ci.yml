@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No data, model or archive files tracked outside tests/fixtures/
+        run: python3 scripts/check_data_files.py --all
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.10"
+
+      - name: Python environment (locked)
+        run: |
+          uv python install 3.12.16
+          uv sync --locked
+
+      # The open MIMIC-IV demo v2.2 (ODbL). The cache key is the pinned SHA-256 of its SHA256SUMS.txt,
+      # and fetch-demo re-verifies every file, so a cache hit is still checked.
+      - name: Cache the MIMIC-IV demo
+        uses: actions/cache@v4
+        with:
+          path: data/demo/mimic-iv-demo-2.2
+          key: mimic-iv-demo-2.2-19dfd55fac45035ba8e9f4c7e59180ee5184e877504f098e517a434d2646366a
+
+      - name: Fetch and verify the demo
+        run: uv run mimic-histories fetch-demo
+
+      - name: Load the demo into DuckDB (version, header and row-count checks)
+        run: >
+          uv run mimic-histories build-db --mimic-version demo-2.2
+          --data-dir data/demo/mimic-iv-demo-2.2 --db data/demo/mimic_iv_demo_2.2.duckdb
+
+      - name: Unit tests, including shape tests on the demo
+        run: uv run pytest
+
+      - name: Committed inventory matches the code
+        run: |
+          uv run mimic-histories inventory
+          git diff --exit-code reports/demo

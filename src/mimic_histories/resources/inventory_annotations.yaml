@@ -1,0 +1,284 @@
+# Hand-written meaning of every MIMIC-IV table: entity level, row grain, keys, links, time columns and
+# coding systems. Facts come from the public documentation; keys in [brackets] are the sources listed in
+# docs/01_dataset_assessment.md. Counts are never written here: the inventory command computes them.
+
+docs_base: https://mimic.mit.edu/docs/iv/modules/
+
+entity_levels:
+  patient: one row per person, or person-level facts not tied to a hospitalisation
+  admission: facts attached to one hospitalisation (hadm_id), mostly billing codes assigned at discharge
+  ward_stay: one row per physical location (transfer_id), including ED visits with no hospitalisation
+  icu_stay: one row per ICU stay (stay_id), derived from consecutive ICU transfers
+  event: timed clinical events (orders, results, administrations, charting)
+  dictionary: reference definitions with no patient data
+  provider: deidentified care-provider identifiers
+
+tables:
+  patients:
+    entity_level: patient
+    grain: one person
+    key: [subject_id]
+    source: hospital EHR plus Massachusetts state death records [MIV]
+    time:
+      dod: date of death from hospital or state records, censored one year after the last discharge [MIV][T-patients]
+    notes: anchor_year is a shifted year; anchor_year_group is its real three-year band; anchor_age over 89 is set to 91 [MIV]
+  admissions:
+    entity_level: admission
+    grain: one hospitalisation
+    key: [hadm_id]
+    links: [subject_id -> patients.subject_id]
+    source: hospital ADT system [T-admissions]
+    time:
+      admittime: hospital admission time [CONCEPTS]
+      dischtime: hospital discharge time [CONCEPTS]
+      deathtime: in-hospital death time; almost always equals dischtime [T-admissions]
+      edregtime: ED registration time when admitted through the ED [T-admissions]
+      edouttime: ED departure time [T-admissions]
+  transfers:
+    entity_level: ward_stay
+    grain: one physical location or ADT event (eventtype ED, admit, transfer, discharge)
+    key: [transfer_id]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id (nullable for ED-only visits)]
+    source: hospital ADT system [T-transfers]
+    time:
+      intime: entry to the care unit [T-transfers]
+      outtime: exit from the care unit; empty on discharge rows [T-transfers]
+  icustays:
+    entity_level: icu_stay
+    grain: one ICU stay built from consecutive ICU transfers
+    key: [stay_id]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id, stay_id -> transfers.transfer_id (first transfer of the stay)]
+    source: derived from transfers [T-icustays]
+    time:
+      intime: ICU entry [T-icustays]
+      outtime: ICU exit [T-icustays]
+  services:
+    entity_level: admission
+    grain: one change of clinical service within a hospitalisation
+    key: [hadm_id, transfertime, curr_service]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id]
+    source: hospital EHR [T-services]
+    time:
+      transfertime: time the patient moved from prev_service to curr_service [T-services]
+  diagnoses_icd:
+    entity_level: admission
+    grain: one billed diagnosis code of a hospitalisation
+    key: [hadm_id, seq_num]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id, "(icd_code, icd_version) -> d_icd_diagnoses"]
+    source: hospital billing, coded at discharge [T-diagnoses_icd]
+    time: {}
+    coding: ICD-9-CM and ICD-10-CM by icd_version, stored without the decimal point [T-diagnoses_icd][PAPER]
+  procedures_icd:
+    entity_level: admission
+    grain: one hospital-billed procedure code of a hospitalisation
+    key: [hadm_id, seq_num]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id, "(icd_code, icd_version) -> d_icd_procedures"]
+    source: hospital billing [T-procedures_icd]
+    time:
+      chartdate: date of the procedure (day resolution) [T-procedures_icd]
+    coding: ICD-9 and ICD-10 procedure codes by icd_version [T-procedures_icd][PAPER]
+  drgcodes:
+    entity_level: admission
+    grain: one diagnosis-related group of a hospitalisation, per DRG system
+    key: [hadm_id, drg_type, drg_code]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id]
+    source: hospital billing [T-drgcodes]
+    time: {}
+    coding: drg_type gives the DRG system (values HCFA and APR in the demo); the paper describes All Payer and Medicare Severity DRGs; drg_severity and drg_mortality subclasses [T-drgcodes][PAPER]
+  hcpcsevents:
+    entity_level: admission
+    grain: one billed HCPCS/CPT event of a hospitalisation
+    key: [hadm_id, seq_num]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id, hcpcs_cd -> d_hcpcs.code]
+    source: hospital billing [T-hcpcsevents]
+    time:
+      chartdate: date associated with the code [T-hcpcsevents]
+    coding: HCPCS (includes CPT) [T-hcpcsevents]
+  omr:
+    entity_level: patient
+    grain: one outpatient or inpatient observation (blood pressure, weight, height, BMI, eGFR) on a date
+    key: [subject_id, chartdate, result_name, seq_num]
+    links: [subject_id -> patients.subject_id]
+    source: Online Medical Record [T-omr]
+    time:
+      chartdate: date the observation was recorded [T-omr]
+    notes: no hadm_id; units are part of result_name (e.g. Weight (Lbs)); blood pressure is a "sys/dia" string [T-omr]
+  labevents:
+    entity_level: event
+    grain: one laboratory result
+    key: [labevent_id]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id (nullable), itemid -> d_labitems.itemid, order_provider_id -> provider.provider_id]
+    source: hospital laboratory system [T-labevents]
+    time:
+      charttime: usually specimen acquisition time [T-labevents]
+      storetime: time the result was available to care providers [T-labevents]
+    coding: local lab itemid defined by (label, fluid, category); no LOINC column since v2.0 [T-d_labitems]
+    notes: specimen_id groups results measured on one sample; hadm_id is assigned via transfers and can be missing [T-labevents]
+  microbiologyevents:
+    entity_level: event
+    grain: one specimen / test / organism / antibiotic combination
+    key: [microevent_id]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id (nullable), order_provider_id -> provider.provider_id]
+    source: hospital microbiology system [T-micro]
+    time:
+      chartdate: date the specimen was taken; always present [T-micro]
+      charttime: time the specimen was taken; can be empty [T-micro]
+      storedate: date of the last result update [T-micro]
+      storetime: time of the last result update [T-micro]
+    coding: local itemids for specimen, test, organism and antibiotic (names given inline) [T-micro]
+  poe:
+    entity_level: event
+    grain: one provider order
+    key: [poe_id]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id, order_provider_id -> provider.provider_id, discontinue_of_poe_id -> poe.poe_id]
+    source: provider order entry [T-poe]
+    time:
+      ordertime: time the order was entered [T-poe]
+  poe_detail:
+    entity_level: event
+    grain: one attribute of a provider order
+    key: [poe_id, field_name]
+    links: [poe_id -> poe.poe_id]
+    source: provider order entry [T-poe]
+    time: {}
+  prescriptions:
+    entity_level: event
+    grain: one prescribed medication component
+    key: [pharmacy_id, drug_type, drug]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id, pharmacy_id -> pharmacy.pharmacy_id, poe_id -> poe.poe_id, order_provider_id -> provider.provider_id]
+    source: provider order entry [T-prescriptions]
+    time:
+      starttime: prescribed start [T-prescriptions]
+      stoptime: prescribed stop [T-prescriptions]
+    coding: NDC, GSN and hospital formulary_drug_cd [T-prescriptions]
+  pharmacy:
+    entity_level: event
+    grain: one pharmacy dispensing record
+    key: [pharmacy_id]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id, poe_id -> poe.poe_id]
+    source: pharmacy system [T-pharmacy]
+    time:
+      starttime: start of the prescribed medication [T-pharmacy]
+      stoptime: stop of the prescribed medication [T-pharmacy]
+      entertime: entry into the pharmacy system [T-pharmacy]
+      verifiedtime: physician verification [T-pharmacy]
+      expirationdate: expiry of the order [T-pharmacy]
+  emar:
+    entity_level: event
+    grain: one barcode-scanned medication administration event
+    key: [emar_id]
+    links: [subject_id -> patients.subject_id, hadm_id -> admissions.hadm_id (nullable), poe_id -> poe.poe_id, pharmacy_id -> pharmacy.pharmacy_id, enter_provider_id -> provider.provider_id]
+    source: electronic medicine administration record [T-emar]
+    time:
+      charttime: time the medication was administered [T-emar]
+      scheduletime: scheduled administration time [T-emar]
+      storetime: time the administration was documented [T-emar]
+  emar_detail:
+    entity_level: event
+    grain: one detail line (dose, product, infusion) of an administration
+    key: [emar_id, parent_field_ordinal]
+    links: [emar_id -> emar.emar_id, pharmacy_id -> pharmacy.pharmacy_id]
+    source: electronic medicine administration record [T-emar]
+    time: {}
+  chartevents:
+    entity_level: event
+    grain: one charted ICU observation
+    key: [stay_id, itemid, charttime, value]
+    links: [stay_id -> icustays.stay_id, hadm_id -> admissions.hadm_id, itemid -> d_items.itemid, caregiver_id -> caregiver.caregiver_id]
+    source: MetaVision ICU system [T-chartevents]
+    time:
+      charttime: time the observation was made; closest proxy to measurement time [T-chartevents]
+      storetime: time it was entered or validated by staff [T-chartevents]
+    coding: MetaVision itemid (> 220000) [T-d_items]
+    notes: laboratory values are copied in from labevents; labevents is the ground truth when they disagree [T-chartevents]
+  datetimeevents:
+    entity_level: event
+    grain: one ICU observation whose value is a date or time
+    key: [stay_id, itemid, charttime]
+    links: [stay_id -> icustays.stay_id, itemid -> d_items.itemid, caregiver_id -> caregiver.caregiver_id]
+    source: MetaVision ICU system [MIV]
+    time:
+      charttime: time of charting [CONCEPTS]
+      storetime: time of entry or validation [CONCEPTS]
+      value: the documented date or time itself [MIV]
+  inputevents:
+    entity_level: event
+    grain: one infusion or bolus component over a time interval
+    key: [orderid, itemid]
+    links: [stay_id -> icustays.stay_id, itemid -> d_items.itemid, caregiver_id -> caregiver.caregiver_id]
+    source: MetaVision ICU system [T-inputevents]
+    time:
+      starttime: start of the administration [T-inputevents]
+      endtime: end of the administration; a bolus ends one minute after it starts [T-inputevents]
+      storetime: time of entry or validation [T-inputevents]
+  ingredientevents:
+    entity_level: event
+    grain: one ingredient (water, calories, ...) of an input event
+    key: [orderid, itemid]
+    links: [stay_id -> icustays.stay_id, itemid -> d_items.itemid, caregiver_id -> caregiver.caregiver_id]
+    source: MetaVision ICU system [MIV]
+    time:
+      starttime: start of the administration [MIV]
+      endtime: end of the administration [MIV]
+      storetime: time of entry or validation [CONCEPTS]
+  outputevents:
+    entity_level: event
+    grain: one measured patient output
+    key: [stay_id, itemid, charttime]
+    links: [stay_id -> icustays.stay_id, itemid -> d_items.itemid, caregiver_id -> caregiver.caregiver_id]
+    source: MetaVision ICU system [MIV]
+    time:
+      charttime: time of the output measurement [CONCEPTS]
+      storetime: time of entry or validation [CONCEPTS]
+  procedureevents:
+    entity_level: event
+    grain: one ICU procedure or device episode (e.g. ventilation, lines)
+    key: [orderid]
+    links: [stay_id -> icustays.stay_id, itemid -> d_items.itemid, caregiver_id -> caregiver.caregiver_id]
+    source: MetaVision ICU system [MIV]
+    time:
+      starttime: start of the procedure [CONCEPTS]
+      endtime: end of the procedure [CONCEPTS]
+      storetime: time of entry or validation [CONCEPTS]
+  d_labitems:
+    entity_level: dictionary
+    grain: one laboratory concept
+    key: [itemid]
+    source: hospital laboratory system [T-d_labitems]
+    time: {}
+  d_items:
+    entity_level: dictionary
+    grain: one ICU charting concept
+    key: [itemid]
+    source: MetaVision ICU system [T-d_items]
+    time: {}
+  d_icd_diagnoses:
+    entity_level: dictionary
+    grain: one ICD diagnosis code and version
+    key: [icd_code, icd_version]
+    source: CMS code sets, all codes valid during the collection period [PAPER]
+    time: {}
+  d_icd_procedures:
+    entity_level: dictionary
+    grain: one ICD procedure code and version
+    key: [icd_code, icd_version]
+    source: CMS code sets [PAPER]
+    time: {}
+  d_hcpcs:
+    entity_level: dictionary
+    grain: one HCPCS code
+    key: [code]
+    source: public HCPCS definitions [PAPER]
+    time: {}
+  provider:
+    entity_level: provider
+    grain: one hospital-EHR provider identifier
+    key: [provider_id]
+    source: hospital EHR [MIV]
+    time: {}
+  caregiver:
+    entity_level: provider
+    grain: one MetaVision caregiver identifier
+    key: [caregiver_id]
+    source: MetaVision ICU system [MIV]
+    time: {}
