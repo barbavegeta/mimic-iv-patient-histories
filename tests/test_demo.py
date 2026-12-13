@@ -78,3 +78,61 @@ def test_inventory_refuses_non_demo_database(tmp_path):
     with pytest.raises(InventoryError, match="demo only"):
         build_inventory(con)
     con.close()
+
+
+@pytest.fixture(scope="module")
+def rules_table(tmp_path_factory):
+    """The rules applied to a copy of the demo database (the rules write a `work` schema)."""
+    import shutil
+
+    from mimic_histories.rules import run_rules
+    from mimic_histories.versions import get_profile
+
+    db = tmp_path_factory.mktemp("rules") / "demo.duckdb"
+    shutil.copy(DEMO_DB, db)
+    con = connect(db)
+    table = {r["id"]: r for r in run_rules(con, get_profile("demo-2.2"))}
+    numeric = con.execute("SELECT count(valuenum), count(*) FROM hosp.labevents").fetchone()
+    con.close()
+    return table, numeric
+
+
+def test_rules_partitions_add_up(rules_table):
+    table, (numeric_lab_rows, lab_rows) = rules_table
+    assert list(table) == [f"R{i:02d}" for i in range(1, 21)]
+    r04 = table["R04"]["counts"]
+    for name, c in r04["by_table"].items():
+        assert c["attached_to_admission"] + c["attached_to_ed_visit"] + c["outpatient"] == \
+            c["rows_without_hadm"], name
+    r11 = table["R11"]["counts"]
+    assert sum(r11[k] for k in ("numeric_rows_canonical", "numeric_rows_relabelled",
+                                "numeric_rows_converted", "numeric_rows_unit_label_missing",
+                                "numeric_rows_unresolved")) == numeric_lab_rows
+    assert numeric_lab_rows + r11["rows_without_numeric_value"] == lab_rows
+    r17 = table["R17"]["counts"]
+    assert r17["ends_at_death"] + r17["censored"] + r17["no_discharge"] == r17["patients"]
+
+
+def test_rules_page_lists_every_rule(rules_table):
+    from mimic_histories.rules_report import render as render_rules
+
+    table, _ = rules_table
+    page = render_rules(list(table.values()), "demo-2.2")
+    for rid, r in table.items():
+        assert f"### {rid}. {r['name']}" in page
+    assert page.count("| **choice** |") == sum(r["choice"] for r in table.values())
+
+
+def test_rules_command_refuses_non_demo_database(tmp_path, capsys):
+    import duckdb
+
+    from mimic_histories.cli import main
+
+    db = tmp_path / "x.duckdb"
+    con = duckdb.connect(str(db))
+    con.execute("CREATE SCHEMA meta; CREATE TABLE meta.load (key VARCHAR, value VARCHAR); "
+                "INSERT INTO meta.load VALUES ('mimic_version', '3.1')")
+    con.close()
+    assert main(["rules", "--db", str(db), "--out", str(tmp_path / "out")]) == 2
+    assert not (tmp_path / "out").exists()
+    assert "demo only" in capsys.readouterr().err

@@ -57,6 +57,29 @@ def _cmd_inventory(args) -> int:
     return 0
 
 
+def _cmd_rules(args) -> int:
+    from .load import connect, db_version
+    from .rules import run_rules
+    from .rules_report import write_markdown, write_yaml
+    from .versions import get_profile
+
+    con = connect(args.db, threads=args.threads, memory_limit=args.memory_limit)
+    version = db_version(con)
+    profile = get_profile(version)
+    if not profile.is_demo:
+        # Full-data counts leave the machine only through the suppressed aggregate outputs (step 6).
+        con.close()
+        print("the rules table is written for the demo only; full runs use `make full-run`",
+              file=sys.stderr)
+        return 2
+    table = run_rules(con, profile)
+    con.close()
+    write_yaml(table, version, args.out / "rules.yaml")
+    write_markdown(table, version, args.out / "rules.md")
+    print(f"wrote {args.out / 'rules.yaml'} and {args.out / 'rules.md'}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mimic-histories",
@@ -84,6 +107,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--memory-limit", default="1GB")
     p.set_defaults(func=_cmd_inventory)
+
+    p = sub.add_parser("rules", help="apply the reconciliation rules and write the rules table (demo)")
+    p.add_argument("--db", type=Path, default=DEMO_DB)
+    p.add_argument("--out", type=Path, default=Path("reports/demo"))
+    p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--memory-limit", default="1GB")
+    p.set_defaults(func=_cmd_rules)
     return parser
 
 

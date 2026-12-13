@@ -10,6 +10,7 @@ aggregate outputs. No data, derived data or fitted models are stored in this rep
 
 - Dataset assessment: [docs/01_dataset_assessment.md](docs/01_dataset_assessment.md)
 - Inventory and reconciliation profile of the demo: [reports/demo/inventory.md](reports/demo/inventory.md)
+- Reconciliation rules with their counts on the demo: [reports/demo/rules.md](reports/demo/rules.md)
 
 ## Development
 
@@ -21,5 +22,6 @@ uv run mimic-histories fetch-demo                     # download + SHA-256-verif
 uv run mimic-histories build-db --mimic-version demo-2.2 \
     --data-dir data/demo/mimic-iv-demo-2.2 --db data/demo/mimic_iv_demo_2.2.duckdb
 uv run mimic-histories inventory                      # writes reports/demo/inventory.{yaml,md}
+uv run mimic-histories rules                          # writes reports/demo/rules.{yaml,md}
 uv run pytest
 ```
