@@ -1,0 +1,40 @@
+# Rule R11: unit harmonisation for laboratory results, keyed by concept = "label|fluid" from d_labitems.
+#
+# Default for a concept with no entry: the canonical unit is the most frequent unit among its numeric
+# rows; numeric rows in any other unit are "unresolved" (value kept, numeric value not used); rows with
+# no numeric value are "qualitative" (the unit is not used).
+#
+#   canonical    unit every numeric result of the concept is expressed in
+#   aliases      other spellings of the canonical unit (factor 1)
+#   conversions  other units with a fixed multiplicative factor to the canonical unit
+#   incompatible units that measure something different and are never converted
+#
+# Each entry was checked against the value distributions on the open demo (reports/demo/inventory.md).
+
+concepts:
+  "MCHC|Blood":
+    canonical: "g/dL"
+    aliases: ["%"]
+    rationale: >-
+      MCHC is a mass concentration in g/dL; '%' is a legacy label for the same number. On the demo both
+      labels span 26-38 (medians 32.3 g/dL and 33.1 '%'), so no conversion applies.
+  "Protein/Creatinine Ratio|Urine":
+    canonical: "mg/mg"
+    aliases: ["Ratio"]
+    rationale: A protein/creatinine ratio in mg/mg is dimensionless, so 'Ratio' names the same unit.
+  "HIV 1 Viral Load|Blood":
+    canonical: "log10 copies/mL"
+    aliases: ["log10 cop/mL"]
+    rationale: '"cop" abbreviates "copies"; both labels carry log10 values of 2.9-5.6 on the demo.'
+  "Absolute Lymphocyte Count|Blood":
+    canonical: "K/uL"
+    conversions: {"#/uL": 0.001}
+    rationale: >-
+      1 K/uL is 1,000 cells/uL. The two itemids differ by this factor (demo medians 1.81 K/uL and
+      1,139.5 #/uL).
+  "D-Dimer|Blood":
+    canonical: "ng/mL FEU"
+    incompatible: ["ng/mL"]
+    rationale: >-
+      Fibrinogen-equivalent units (FEU) and D-dimer units differ by an assay-specific factor (about 2),
+      so the two are not converted; 'ng/mL' rows are kept as unresolved.
