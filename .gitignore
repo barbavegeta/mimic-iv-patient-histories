@@ -27,3 +27,6 @@ build/
 dist/
 *.egg-info/
 .ipynb_checkpoints/
+
+# Claude Code instructions: kept on this machine only
+CLAUDE.md
