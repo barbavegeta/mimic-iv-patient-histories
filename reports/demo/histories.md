@@ -15,7 +15,7 @@ Two tables in the DuckDB database, built through the reconciliation rules ([rule
 | hosp.drgcodes | drg | 454 | 100 | 454 | 0 | 0 | 0 | 0 |
 | hosp.emar | medication_administration | 35,835 | 65 | 34,829 | 82 | 88 | 836 | 22 |
 | hosp.hcpcsevents | procedure | 61 | 18 | 61 | 0 | 0 | 0 | 0 |
-| hosp.labevents | lab | 107,727 | 100 | 79,307 | 8,335 | 1,638 | 18,447 | 5,922 |
+| hosp.labevents | lab | 107,727 | 100 | 79,307 | 8,335 | 1,638 | 18,447 | 6,409 |
 | hosp.microbiologyevents | microbiology | 2,899 | 97 | 1,928 | 511 | 45 | 415 | 91 |
 | hosp.prescriptions | prescription | 18,087 | 100 | 18,087 | 0 | 0 | 0 | 238 |
 | hosp.procedures_icd | procedure | 722 | 92 | 722 | 0 | 0 | 0 | 4 |
@@ -68,11 +68,14 @@ Counts of history events, so they differ from the rules table where a rule also 
 | R14 | 865,300 |
 | R15 | 4,818 |
 | R16 | 31 |
+| R21 | 492 |
 
 ## 4. Flags
 
 | flag | events |
 |---|---|
+| above_detection_limit | 92 |
+| below_detection_limit | 400 |
 | implausible | 2 |
 | outside_care_window | 490 |
 | outside_icu_stay | 2,763 |

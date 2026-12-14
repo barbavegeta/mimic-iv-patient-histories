@@ -43,7 +43,8 @@ def con():
            "'2150-01-10 12:00', '2150-01-12 12:00')")
     insert(c, "hosp.d_labitems", "itemid, label, fluid, category",
            "(1, 'MCHC', 'Blood', 'Hematology')", "(2, 'Absolute Lymphocyte Count', 'Blood', 'Hematology')",
-           "(3, 'D-Dimer', 'Blood', 'Chemistry')", "(7, 'Potassium', 'Blood', 'Chemistry')")
+           "(3, 'D-Dimer', 'Blood', 'Chemistry')", "(7, 'Potassium', 'Blood', 'Chemistry')",
+           "(8, 'Troponin T', 'Blood', 'Chemistry')")
     insert(c, "hosp.labevents",
            "labevent_id, subject_id, hadm_id, itemid, charttime, storetime, value, valuenum, valueuom",
            # no hadm_id: in admission 100's ED registration / in the ED-only visit / 10 h before admission
@@ -59,7 +60,11 @@ def con():
            "(8, 1, 100, 3, '2150-01-11 00:00', NULL, '500', 500, 'ng/mL FEU')",
            "(9, 1, 100, 3, '2150-01-11 06:00', NULL, '250', 250, 'ng/mL')",
            # lab result also charted in the ICU (R10)
-           "(10, 1, 100, 7, '2150-01-11 08:00', NULL, '3.9', 3.9, 'mEq/L')")
+           "(10, 1, 100, 7, '2150-01-11 08:00', NULL, '3.9', 3.9, 'mEq/L')",
+           # troponin T: a numeric result, and one below the detection limit written only in the comments (R21)
+           "(11, 1, 100, 8, '2150-01-11 09:00', NULL, '0.05', 0.05, 'ng/mL')")
+    c.execute("""INSERT INTO hosp.labevents (labevent_id, subject_id, hadm_id, itemid, charttime, valueuom, comments)
+                 VALUES (12, 1, 100, 8, '2150-01-11 10:00', 'ng/mL', '<0.01.  cTropnT > 0.10 ng/mL suggests MI.')""")
     insert(c, "icu.d_items", "itemid, label, category",
            "(900, 'Potassium (serum)', 'Labs')", "(901, 'Glucose finger stick', 'Labs')",
            "(902, 'Heart Rate', 'Routine Vital Signs')")
@@ -123,6 +128,14 @@ def test_lab_units_are_harmonised(built):
     # D-dimer in ng/mL: kept as recorded, no numeric value
     assert (ev["9"]["value_num"], ev["9"]["value_text"], ev["9"]["unit"]) == (None, "250", "ng/mL")
     assert ev["9"]["flags"] == "unit_unresolved"
+
+
+def test_results_beyond_a_detection_limit_get_a_value(built):
+    _, ev = built
+    assert (ev["12"]["value_num"], ev["12"]["unit"]) == (pytest.approx(0.005), "ng/mL")
+    assert "R21" in ev["12"]["rules"].split() and ev["12"]["flags"] == "below_detection_limit"
+    assert ev["12"]["value_text"] is None
+    assert "R21" not in ev["11"]["rules"].split() and ev["11"]["value_num"] == pytest.approx(0.05)
 
 
 def test_available_time(built):

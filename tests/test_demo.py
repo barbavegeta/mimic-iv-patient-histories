@@ -99,7 +99,7 @@ def rules_table(tmp_path_factory):
 
 def test_rules_partitions_add_up(rules_table):
     table, (numeric_lab_rows, lab_rows) = rules_table
-    assert list(table) == [f"R{i:02d}" for i in range(1, 21)]
+    assert list(table) == [f"R{i:02d}" for i in range(1, 22)]
     r04 = table["R04"]["counts"]
     for name, c in r04["by_table"].items():
         assert c["attached_to_admission"] + c["attached_to_ed_visit"] + c["outpatient"] == \
@@ -111,6 +111,10 @@ def test_rules_partitions_add_up(rules_table):
     assert numeric_lab_rows + r11["rows_without_numeric_value"] == lab_rows
     r17 = table["R17"]["counts"]
     assert r17["ends_at_death"] + r17["censored"] + r17["no_discharge"] == r17["patients"]
+    r21 = table["R21"]["counts"]
+    assert r21["below_limit"] + r21["above_limit"] == r21["limit_in_comment"]
+    assert r21["values_set"] + r21["unit_not_usable"] == r21["limit_in_comment"]
+    assert r21["rows_without_numeric_value"] == r11["rows_without_numeric_value"]
 
 
 def test_rules_page_lists_every_rule(rules_table):
@@ -170,3 +174,4 @@ def test_histories_cover_every_patient(histories_summary):
     periods = {r["period_type"]: r for r in histories_summary["periods"]}
     assert periods["follow_up"]["periods"] == periods["follow_up"]["patients"] == 100
     assert periods["admission"]["periods"] == 275
+

@@ -10,7 +10,7 @@ R02 excluded admissions          R08 exact duplicates             R14 event and 
 R03 admission sequence           R09 repeated measurements kept   R15 day-resolution times
 R04 attach rows by time          R10 chartevents lab copies       R16 one death per patient
 R05 recorded hadm_id kept        R11 lab unit harmonisation       R17 follow-up end
-R06 recorded stay_id kept        R12 lab concept key
+R06 recorded stay_id kept        R12 lab concept key              R21 lab results beyond a limit
 """
 
 from __future__ import annotations
@@ -359,6 +359,43 @@ def r11_r12_lab_units(con, config: dict | None = None) -> dict:
              sum(n_numeric) FILTER (status IN ('incompatible', 'unresolved')) AS numeric_rows_unresolved,
              sum(n_rows - n_numeric) AS rows_without_numeric_value
       FROM {WORK}.lab_unit_map""")
+    return {k: (0 if v is None else int(v)) for k, v in counts.items()}
+
+
+# A detection limit at the start of a lab comment: '<0.01.', '>182*.', 'LESS THAN 10.', 'GREATER THAN 20 NG/ML.'
+LIMIT_PATTERN = r"(?i)^\s*(<|>|LESS THAN|GREATER THAN)\s*([0-9]*\.?[0-9]+)"
+
+
+def r21_censored_lab_results(con) -> dict:
+    """R21: a result beyond a detection limit has no valuenum; the limit is written only in the comments.
+    When valuenum is empty and the comment starts with '<' or 'LESS THAN' and a number x, the value is
+    x / 2; '>' or 'GREATER THAN' and x gives x. The value is in the row's unit and is converted to the
+    canonical unit through the R11 unit map; a row whose unit R11 cannot use keeps no value.
+    Pre-specified in the analysis plan (docs/05_analysis_plan.md, section 6.3). Runs after R11."""
+    ensure_work(con)
+    con.execute(f"""
+    CREATE OR REPLACE TABLE {WORK}.lab_censored AS
+    WITH c AS (
+      SELECT l.labevent_id, l.itemid, coalesce(l.valueuom, '') AS unit,
+             upper(regexp_extract(l.comments, '{LIMIT_PATTERN}', 1)) AS sign,
+             TRY_CAST(regexp_extract(l.comments, '{LIMIT_PATTERN}', 2) AS DOUBLE) AS limit_value
+      FROM hosp.labevents l
+      WHERE l.valuenum IS NULL AND regexp_matches(l.comments, '{LIMIT_PATTERN}'))
+    SELECT c.labevent_id, c.itemid, c.unit, c.limit_value,
+           CASE WHEN c.sign IN ('<', 'LESS THAN') THEN 'below' ELSE 'above' END AS direction,
+           CASE WHEN c.sign IN ('<', 'LESS THAN') THEN c.limit_value / 2 ELSE c.limit_value END
+             * coalesce(m.factor, CASE WHEN c.unit = m.canonical_unit THEN 1.0 END) AS value_canonical,
+           m.canonical_unit
+    FROM c LEFT JOIN {WORK}.lab_unit_map m ON m.itemid = c.itemid AND m.unit = c.unit
+    """)
+    counts = _one(con, f"""
+      SELECT (SELECT count(*) FROM hosp.labevents WHERE valuenum IS NULL) AS rows_without_numeric_value,
+             count(*) AS limit_in_comment,
+             count(*) FILTER (direction = 'below') AS below_limit,
+             count(*) FILTER (direction = 'above') AS above_limit,
+             count(value_canonical) AS values_set,
+             count(*) - count(value_canonical) AS unit_not_usable
+      FROM {WORK}.lab_censored""")
     return {k: (0 if v is None else int(v)) for k, v in counts.items()}
 
 
@@ -800,6 +837,16 @@ RULES: list[Rule] = [
          "English or unknown. Unexpected values are counted, never listed.",
          "Release notes [MIV]; keeps a model trained on one version usable on another.",
          False, lambda con, p: r20_insurance_language(con, p)),
+    Rule("R21", "Lab results beyond a detection limit",
+         "A result beyond a detection limit has no valuenum; the limit is written only in "
+         "labevents.comments ('<0.01', 'GREATER THAN 70000'), e.g. for 145 of the 278 troponin T results.",
+         "When valuenum is empty and the comment starts with '<' or 'LESS THAN' and a number x, the value "
+         "is x/2; '>' or 'GREATER THAN' and x gives x. The value is in the row's unit and is converted "
+         "through R11; a row whose unit R11 cannot use keeps no value. Events carry a below_ or "
+         "above_detection_limit flag.",
+         "Read as missing, a result below the limit would look like a test never done. Pre-specified in the "
+         "analysis plan (docs/05_analysis_plan.md, section 6.3).",
+         True, lambda con, p: r21_censored_lab_results(con)),
 ]
 
 
@@ -845,6 +892,8 @@ HEADLINES = {
     "R20": "insurance Medicare {medicare:,}, Medicaid {medicaid:,}, Other {other:,}; English "
            "{english:,}, not English or unknown {not_english_or_unknown:,}; "
            "{insurance_unexpected:,} unexpected",
+    "R21": "{values_set:,} results set from a limit in the comments ({below_limit:,} below, "
+           "{above_limit:,} above); {unit_not_usable:,} left without a value",
 }
 
 

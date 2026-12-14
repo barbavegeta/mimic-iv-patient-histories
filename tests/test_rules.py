@@ -275,6 +275,34 @@ def test_r12_concepts_group_itemids_without_merging(unit_map):
     assert counts["concepts_with_several_itemids"] == 1
 
 
+def test_r21_reads_detection_limits_from_comments(con):
+    con.execute("ALTER TABLE hosp.labevents ADD COLUMN comments VARCHAR")
+    con.execute("""INSERT INTO hosp.d_labitems VALUES (8, 'Troponin T', 'Blood', 'Chemistry')""")
+    con.execute("""INSERT INTO hosp.labevents
+      (labevent_id, subject_id, hadm_id, itemid, charttime, value, valuenum, valueuom, comments) VALUES
+      (80, 1, 100, 8, '2150-01-11 00:00', '0.05', 0.05, 'ng/mL', NULL),              -- numeric: untouched
+      (81, 1, 100, 8, '2150-01-11 01:00', NULL, NULL, 'ng/mL', '<0.01.  cTropnT > 0.10 ng/mL suggests MI.'),
+      (82, 1, 100, 8, '2150-01-11 02:00', NULL, NULL, 'ng/mL', 'GREATER THAN 20 NG/ML.'),
+      (83, 1, 100, 8, '2150-01-11 03:00', NULL, NULL, 'ng/mL', 'less than 1.0.'),
+      (84, 1, 100, 8, '2150-01-11 04:00', NULL, NULL, 'ng/mL', '>182*.'),
+      (85, 1, 100, 8, '2150-01-11 05:00', NULL, NULL, 'ng/mL', 'Value < 0.01'),     -- limit not at the start
+      (86, 1, 100, 8, '2150-01-11 06:00', NULL, NULL, 'ng/mL', '___'),
+      (87, 1, 100, 8, '2150-01-11 07:00', NULL, NULL, 'mg/dL', '<0.5.'),            -- unit R11 cannot use
+      (88, 1, 100, 8, '2150-01-11 08:00', '<0.01', 0.01, 'ng/mL', '<0.01.')         -- has valuenum: untouched
+    """)
+    rules.r11_r12_lab_units(con, {})
+    counts = rules.r21_censored_lab_results(con)
+    z = {r["labevent_id"]: r for r in table(con, "SELECT * FROM work.lab_censored")}
+    assert set(z) == {81, 82, 83, 84, 87}
+    assert (z[81]["direction"], z[81]["value_canonical"]) == ("below", pytest.approx(0.005))
+    assert (z[82]["direction"], z[82]["value_canonical"]) == ("above", 20)
+    assert z[83]["value_canonical"] == pytest.approx(0.5)
+    assert z[84]["value_canonical"] == 182
+    assert z[87]["value_canonical"] is None
+    assert counts["limit_in_comment"] == 5 and counts["below_limit"] == 3 and counts["above_limit"] == 2
+    assert counts["values_set"] == 4 and counts["unit_not_usable"] == 1
+
+
 def test_lab_units_yaml_entries_are_well_formed():
     for concept, c in rules.lab_unit_config().items():
         assert "|" in concept and c["canonical"] and c["rationale"]
@@ -345,7 +373,7 @@ def test_r20_maps_categories_by_version_and_counts_unexpected(con):
 
 def test_rules_table_lists_every_rule_once_with_a_headline():
     ids = [r.id for r in rules.RULES]
-    assert ids == [f"R{i:02d}" for i in range(1, 21)]
+    assert ids == [f"R{i:02d}" for i in range(1, 22)]
     assert set(rules.HEADLINES) == set(ids)
     for r in rules.RULES:
         assert r.problem and r.rule and r.why

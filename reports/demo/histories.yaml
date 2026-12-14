@@ -44,7 +44,7 @@ by_source:
   admission_attached: 8335
   ed_visit: 1638
   outpatient: 18447
-  flagged: 5922
+  flagged: 6409
 - source_table: hosp.microbiologyevents
   event_type: microbiology
   events: 2899
@@ -241,7 +241,13 @@ rules:
   events: 4818
 - rule: R16
   events: 31
+- rule: R21
+  events: 492
 flags:
+- flag: above_detection_limit
+  events: 92
+- flag: below_detection_limit
+  events: 400
 - flag: implausible
   events: 2
 - flag: outside_care_window

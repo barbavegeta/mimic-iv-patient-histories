@@ -55,22 +55,27 @@ def _source_sql(src: dict[str, str]) -> list[str]:
       {_available('l.charttime', 'minute', 'l.storetime')} AS available_time,
       'lab' AS event_type, 'mimic_lab_itemid' AS code_system, CAST(l.itemid AS VARCHAR) AS code,
       d.label, m.concept,
-      CASE WHEN m.factor IS NOT NULL THEN l.valuenum * m.factor END AS value_num,
+      coalesce(CASE WHEN m.factor IS NOT NULL THEN l.valuenum * m.factor END, z.value_canonical) AS value_num,
       l.value AS value_text,
-      CASE WHEN m.factor IS NOT NULL THEN nullif(m.canonical_unit, '') ELSE nullif(l.valueuom, '') END AS unit,
+      CASE WHEN m.factor IS NOT NULL THEN nullif(m.canonical_unit, '')
+           WHEN z.value_canonical IS NOT NULL THEN nullif(z.canonical_unit, '')
+           ELSE nullif(l.valueuom, '') END AS unit,
       CASE WHEN l.hadm_id IS NOT NULL THEN 'admission' ELSE 'patient' END AS entity_level,
       'hosp.labevents' AS source_table, CAST(l.labevent_id AS VARCHAR) AS source_key,
-      {_ids("CASE WHEN l.hadm_id IS NULL THEN 'R04' END", src['dup:hosp.labevents'], "'R11'", "'R12'", "'R14'")}
+      {_ids("CASE WHEN l.hadm_id IS NULL THEN 'R04' END", src['dup:hosp.labevents'], "'R11'", "'R12'", "'R14'",
+            "CASE WHEN z.value_canonical IS NOT NULL THEN 'R21' END")}
         AS rules,
       {_ids("CASE WHEN m.status = 'alias' THEN 'unit_relabelled' WHEN m.status = 'converted' THEN 'unit_converted' "
             "WHEN m.status = 'unit_missing' THEN 'unit_label_missing' "
             "WHEN m.status IN ('incompatible', 'unresolved') AND l.valuenum IS NOT NULL THEN 'unit_unresolved' END",
             "CASE WHEN a.pre_admission_24h THEN 'pre_admission_24h' END",
-            "CASE WHEN a.n_windows > 1 THEN 'several_windows' END")} AS flags
+            "CASE WHEN a.n_windows > 1 THEN 'several_windows' END",
+            "CASE WHEN z.value_canonical IS NOT NULL THEN z.direction || '_detection_limit' END")} AS flags
     FROM {src['hosp.labevents']} l
     JOIN hosp.d_labitems d USING (itemid)
     JOIN work.lab_unit_map m ON m.itemid = l.itemid AND m.unit = coalesce(l.valueuom, '')
-    LEFT JOIN work.attach_labevents a ON a.row_id = l.labevent_id"""
+    LEFT JOIN work.attach_labevents a ON a.row_id = l.labevent_id
+    LEFT JOIN work.lab_censored z ON z.labevent_id = l.labevent_id"""
 
     micro = f"""
     SELECT m.subject_id, coalesce(m.hadm_id, a.hadm_id),

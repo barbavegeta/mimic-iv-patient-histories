@@ -28,6 +28,7 @@ Each rule answers a problem found in the inventory ([inventory.md](inventory.md)
 | R18 | Age at admission | 8 of 275 admissions aged over 89 |  |
 | R19 | Approximate calendar period | 145 of 275 admissions outside the anchor year (81 by 3 years or more) |  |
 | R20 | Insurance and language across versions | insurance Medicare 104, Medicaid 22, Other 149; English 255, not English or unknown 20; 0 unexpected |  |
+| R21 | Lab results beyond a detection limit | 492 results set from a limit in the comments (404 below, 93 above); 5 left without a value | **choice** |
 
 ## Rules
 
@@ -376,3 +377,20 @@ Each rule answers a problem found in the inventory ([inventory.md](inventory.md)
 - insurance unexpected: 0
 - english: 255
 - not english or unknown: 20
+
+### R21. Lab results beyond a detection limit (choice)
+
+**Problem.** A result beyond a detection limit has no valuenum; the limit is written only in labevents.comments ('<0.01', 'GREATER THAN 70000'), e.g. for 145 of the 278 troponin T results.
+
+**Rule.** When valuenum is empty and the comment starts with '<' or 'LESS THAN' and a number x, the value is x/2; '>' or 'GREATER THAN' and x gives x. The value is in the row's unit and is converted through R11; a row whose unit R11 cannot use keeps no value. Events carry a below_ or above_detection_limit flag.
+
+**Why.** Read as missing, a result below the limit would look like a test never done. Pre-specified in the analysis plan (docs/05_analysis_plan.md, section 6.3).
+
+**Counts on the demo.**
+
+- rows without numeric value: 12,481
+- limit in comment: 497
+- below limit: 404
+- above limit: 93
+- values set: 492
+- unit not usable: 5
