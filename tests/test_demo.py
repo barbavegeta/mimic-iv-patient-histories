@@ -248,3 +248,46 @@ def test_demo_settings_are_refused_on_full_data(tmp_path):
     with pytest.raises(GovernanceError):
         run(None, tmp_path / "out", "3.1", settings=demo_settings(load_plan()))
     assert not (tmp_path / "out").exists()
+
+
+def test_results_report_renders_from_the_outputs(analysis_out, tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from mimic_histories.results_report import render
+
+    out, _ = analysis_out
+    path = render(out, tmp_path / "report")
+    text = path.read_text()
+    for heading in ("## Cohort", "## Baseline characteristics", "## Model performance", "## Calibration",
+                    "## Decision curve", "## Predictors", "## Horizons", "## Subgroups", "## Sensitivity analyses"):
+        assert heading in text, heading
+    assert "```mermaid" in text and "Demo shape run" in text
+    svg = tmp_path / "report" / "figures" / "calibration.svg"
+    assert ET.parse(svg).getroot().tag.endswith("svg")
+
+
+def test_results_report_refuses_another_plan_or_a_small_count(analysis_out, tmp_path):
+    import json
+    import shutil
+
+    from mimic_histories.results_report import ReportError, render
+
+    out, _ = analysis_out
+    other = tmp_path / "other"
+    shutil.copytree(out, other)
+    m = json.loads((other / "manifest.json").read_text())
+    m["plan_sha256"]["docs/05_analysis_plan.md"] = "0" * 64
+    (other / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ReportError, match="different analysis plan"):
+        render(other, tmp_path / "r1")
+
+    small = tmp_path / "small"
+    shutil.copytree(out, small)
+    lines = (small / "datasets.csv").read_text().splitlines()
+    head = lines[0].split(",")
+    row = lines[1].split(",")
+    row[head.index("patients")] = "7"
+    (small / "datasets.csv").write_text("\n".join([lines[0], ",".join(row), *lines[2:]]) + "\n")
+    with pytest.raises(ReportError, match="count from 1 to 9"):
+        render(small, tmp_path / "r2")
+    assert not (tmp_path / "r1").exists() and not (tmp_path / "r2").exists()

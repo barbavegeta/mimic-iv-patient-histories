@@ -135,6 +135,18 @@ def _cmd_analyse(args) -> int:
     return 0
 
 
+def _cmd_report(args) -> int:
+    from .results_report import ReportError, render
+
+    try:
+        path = render(args.inp, args.out)
+    except ReportError as e:
+        print(f"PROBLEM {e}", file=sys.stderr)
+        return 1
+    print(f"wrote {path} and its figures")
+    return 0
+
+
 def _cmd_plan(args) -> int:
     from .plan import (FROZEN_SUMS, PlanChangedError, anticipated_sample_sizes, frozen_sums, load_plan,
                        parameter_count)
@@ -205,6 +217,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--memory-limit", default="1GB")
     p.set_defaults(func=_cmd_analyse)
+
+    p = sub.add_parser("report", help="results tables and figures from the suppressed aggregate outputs")
+    p.add_argument("--in", dest="inp", type=Path, default=Path("outputs/demo"),
+                   help="aggregate outputs (default outputs/demo; outputs/aggregate after review)")
+    p.add_argument("--out", type=Path, default=Path("outputs/demo/report"))
+    p.set_defaults(func=_cmd_report)
 
     p = sub.add_parser("plan", help="check the frozen analysis plan and print its sample-size table")
     p.set_defaults(func=_cmd_plan)
