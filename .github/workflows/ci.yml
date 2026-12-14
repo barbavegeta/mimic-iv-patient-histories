@@ -43,8 +43,9 @@ jobs:
       - name: Unit tests, including shape tests on the demo
         run: uv run pytest
 
-      - name: Committed inventory and rules table match the code
+      - name: Committed inventory, rules table and histories summary match the code
         run: |
           uv run mimic-histories inventory
           uv run mimic-histories rules
+          uv run mimic-histories histories
           git diff --exit-code reports/demo

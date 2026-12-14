@@ -136,3 +136,37 @@ def test_rules_command_refuses_non_demo_database(tmp_path, capsys):
     assert main(["rules", "--db", str(db), "--out", str(tmp_path / "out")]) == 2
     assert not (tmp_path / "out").exists()
     assert "demo only" in capsys.readouterr().err
+
+
+@pytest.fixture(scope="module")
+def histories_summary(tmp_path_factory):
+    """The histories built on a copy of the demo database."""
+    import shutil
+
+    from mimic_histories.histories import build_histories
+    from mimic_histories.histories_report import summarise
+    from mimic_histories.versions import get_profile
+
+    db = tmp_path_factory.mktemp("histories") / "demo.duckdb"
+    shutil.copy(DEMO_DB, db)
+    con = connect(db)
+    build_histories(con, get_profile("demo-2.2"))
+    summary = summarise(con)
+    con.close()
+    return summary
+
+
+def test_histories_account_for_every_source_row(histories_summary):
+    for r in histories_summary["reconciliation"]:
+        if r["source_table"] == "hosp.omr":
+            continue  # one OMR row can give two events (blood pressure)
+        assert r["source_rows"] - r["exact_duplicates_dropped"] - r["lab_copies_dropped"] == r["events"], r
+    c = histories_summary["checks"]
+    assert c["without_provenance"] == c["available_before_event"] == c["without_event_time"] == 0
+    assert c["attached_without_admission"] == 0
+
+
+def test_histories_cover_every_patient(histories_summary):
+    periods = {r["period_type"]: r for r in histories_summary["periods"]}
+    assert periods["follow_up"]["periods"] == periods["follow_up"]["patients"] == 100
+    assert periods["admission"]["periods"] == 275
