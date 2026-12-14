@@ -175,3 +175,76 @@ def test_histories_cover_every_patient(histories_summary):
     assert periods["follow_up"]["periods"] == periods["follow_up"]["patients"] == 100
     assert periods["admission"]["periods"] == 275
 
+
+@pytest.fixture(scope="module")
+def analysis_out(tmp_path_factory):
+    """The whole pre-specified analysis on a copy of the demo, with the demo shape settings."""
+    import shutil
+
+    from mimic_histories.analysis import run
+    from mimic_histories.histories import build_histories
+    from mimic_histories.versions import get_profile
+
+    base = tmp_path_factory.mktemp("analysis")
+    db = base / "demo.duckdb"
+    shutil.copy(DEMO_DB, db)
+    con = connect(db)
+    build_histories(con, get_profile("demo-2.2"))
+    manifest = run(con, base / "out", "demo-2.2", threads=1)
+    con.close()
+    return base / "out", manifest
+
+
+def test_analysis_writes_every_output(analysis_out):
+    out, manifest = analysis_out
+    expected = {"cohort_flow", "datasets", "baseline", "sample_size", "model_counts", "performance",
+                "model_comparison", "calibration_deciles", "calibration_curve", "decision_curve",
+                "predictor_value_logistic", "predictor_value_gbm", "horizons", "subgroups", "sensitivity"}
+    assert {p.stem for p in out.glob("*.csv")} == expected
+    assert (out / "summary.md").exists() and (out / "manifest.json").exists()
+    assert manifest["settings"]["label"].startswith("demo shape run")
+    assert manifest["reported_model"] in ("logistic", "gradient_boosting")
+    assert set(manifest["plan_sha256"]) == {"docs/05_analysis_plan.md",
+                                            "src/mimic_histories/resources/analysis_plan.yaml"}
+
+
+def test_analysis_outputs_have_the_planned_shape(analysis_out):
+    import pandas as pd
+
+    from mimic_histories.metrics import MEASURES
+
+    out, _ = analysis_out
+    perf = pd.read_csv(out / "performance.csv")
+    assert len(perf) == 2 * 3 * len(MEASURES)
+    assert set(perf["validation"]) == {"apparent (development)", "optimism-corrected (development)",
+                                       "temporal (test)"}
+    assert len(pd.read_csv(out / "calibration_deciles.csv")) == 20
+    assert len(pd.read_csv(out / "calibration_curve.csv")) == 100
+    sens = pd.read_csv(out / "sensitivity.csv")
+    assert list(sens["id"]) == [f"S{i}" for i in range(1, 8)]
+    hz = pd.read_csv(out / "horizons.csv")
+    assert set(hz["interval"]) == {"0-30 days", "31-90 days", "91-365 days"}
+    lr = pd.read_csv(out / "predictor_value_logistic.csv")
+    assert {"odds_ratio", "ci_low", "ci_high", "chi2", "p_value"} <= set(lr.columns)
+    assert "race_group" not in set(lr["predictor"])
+
+
+def test_analysis_outputs_pass_the_small_count_check(analysis_out):
+    import pandas as pd
+
+    from mimic_histories.analysis import COUNT_COLUMNS
+    from mimic_histories.disclosure import small_counts
+
+    out, _ = analysis_out
+    for name, cols in COUNT_COLUMNS.items():
+        t = pd.read_csv(out / f"{name}.csv", dtype=str)
+        assert not small_counts(t, cols), name
+
+
+def test_demo_settings_are_refused_on_full_data(tmp_path):
+    from mimic_histories.analysis import GovernanceError, demo_settings, run
+    from mimic_histories.plan import load_plan
+
+    with pytest.raises(GovernanceError):
+        run(None, tmp_path / "out", "3.1", settings=demo_settings(load_plan()))
+    assert not (tmp_path / "out").exists()

@@ -29,5 +29,20 @@ uv run mimic-histories inventory                      # writes reports/demo/inve
 uv run mimic-histories rules                          # writes reports/demo/rules.{yaml,md}
 uv run mimic-histories histories                      # builds history.events and history.periods; writes reports/demo/histories.{yaml,md}
 uv run mimic-histories plan                           # checks the frozen analysis plan; prints its sample-size table
+uv run mimic-histories analyse                        # the whole analysis on the demo (shape run); writes outputs/demo/
 uv run pytest
 ```
+
+## Full run
+
+On a machine with credentialed access to MIMIC-IV, copy `.env.example` to `.env`, set `MIMIC_IV_DIR` to the
+folder that holds `hosp/` and `icu/`, and run:
+
+```sh
+make full-run                # optional: THREADS=4 MEMORY=8GB; MIMIC_IV_VERSION=2.2 in .env for v2.2
+```
+
+It checks the frozen plan, loads the release into `data/full/`, builds the histories and runs the
+pre-specified analysis. The only outputs are small-cell-suppressed aggregate tables in `outputs/aggregate/`,
+with a `manifest.json` that records the plan's SHA-256 sums, the code commit and the package versions. The
+terminal shows stage names only, and an unexpected error is reported by its type without its message.

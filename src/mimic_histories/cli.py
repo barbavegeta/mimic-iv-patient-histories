@@ -103,6 +103,38 @@ def _cmd_histories(args) -> int:
     return 0
 
 
+def _cmd_analyse(args) -> int:
+    """The pre-specified analysis. On full data only stage names are printed, and an unexpected error is
+    reported by its type alone, because messages from libraries can echo data values."""
+    from .analysis import AnalysisStopped, GovernanceError, run
+    from .cohort import FollowUpError
+    from .load import connect, db_version
+    from .plan import PlanChangedError
+    from .versions import VersionError, get_profile
+
+    con = connect(args.db, threads=args.threads, memory_limit=args.memory_limit, read_only=True)
+    version = db_version(con)
+    demo = get_profile(version).is_demo
+    out = args.out or Path("outputs/demo" if demo else "outputs/aggregate")
+    safe = (AnalysisStopped, FollowUpError, GovernanceError, PlanChangedError, VersionError)
+    try:
+        manifest = run(con, out, version, threads=args.threads)
+    except safe as e:
+        print(f"PROBLEM {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # noqa: BLE001
+        if demo:
+            raise
+        print(f"PROBLEM unexpected {type(e).__name__}; its message is withheld because it may contain data "
+              "values. Reproduce on the demo to debug.", file=sys.stderr)
+        return 1
+    finally:
+        con.close()
+    print(f"wrote suppressed aggregate outputs to {out}/ (reported model: {manifest['reported_model']}). "
+          "Review every file before sharing it.")
+    return 0
+
+
 def _cmd_plan(args) -> int:
     from .plan import (FROZEN_SUMS, PlanChangedError, anticipated_sample_sizes, frozen_sums, load_plan,
                        parameter_count)
@@ -165,6 +197,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--memory-limit", default="1GB")
     p.set_defaults(func=_cmd_histories)
+
+    p = sub.add_parser("analyse", help="run the pre-specified analysis; writes suppressed aggregates only")
+    p.add_argument("--db", type=Path, default=DEMO_DB)
+    p.add_argument("--out", type=Path, default=None,
+                   help="default: outputs/demo for the demo, outputs/aggregate for full data")
+    p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--memory-limit", default="1GB")
+    p.set_defaults(func=_cmd_analyse)
 
     p = sub.add_parser("plan", help="check the frozen analysis plan and print its sample-size table")
     p.set_defaults(func=_cmd_plan)
