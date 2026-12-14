@@ -1,0 +1,323 @@
+# Pre-specified analysis plan, machine-readable part. The human-readable part is docs/05_analysis_plan.md,
+# whose section numbers are given in brackets. The two files are frozen together: their SHA-256 sums are in
+# docs/05_analysis_plan.sha256, and mimic_histories.plan.load_plan() refuses to run on changed files.
+#
+# Codes are written without dots, as MIMIC-IV stores them. A code matches a prefix when it starts with it,
+# and a range [lo, hi] when its first len(lo) characters lie between lo and hi (string comparison).
+# Rule ids (R01-R21) refer to reports/demo/rules.md; R21 is specified in section 6.3 and built in step 6.
+
+plan_version: 1
+frozen_on: "2026-12-14"
+question: >-
+  At discharge from a hospitalisation with a principal diagnosis of heart failure, what is the patient's
+  risk of death from any cause within 365 days?
+seed: 20261214
+
+data:                                   # [2]
+  versions:
+    "3.1": {role: full analysis, coverage_years: [2008, 2022]}
+    "2.2": {role: secondary temporal split only, coverage_years: [2008, 2019]}
+    "demo-2.2": {role: development and shape tests only}
+  refused: ["3.0"]
+  source_tables: [history.events, history.periods]
+
+cohort:                                 # [3]
+  heart_failure_codes:
+    ICD-10-CM: {prefixes: ["I50", "I110", "I130", "I132", "I0981"]}
+    ICD-9-CM: {prefixes: ["428", "39891", "40201", "40211", "40291", "40401", "40403", "40411", "40413", "40491", "40493"]}
+  principal_seq_num: 1
+  steps:                                # applied in this order; each is a row of the cohort flow
+    - {id: principal_hf, rule: "admission with a heart-failure code at seq_num 1"}
+    - {id: adult, rule: "age at admission (R18) of 18 or more"}
+    - {id: not_administrative, rule: "not an excluded admission (R02)"}
+    - {id: discharged_alive, rule: "admissions.deathtime is null and discharge_location is not 'DIED'"}
+    - {id: not_hospice, rule: "discharge_location is not 'HOSPICE'"}
+    - {id: not_acute_transfer, rule: "discharge_location is not 'ACUTE HOSPITAL'"}
+    - {id: no_death_before_discharge, rule: "no death (R16) dated before the discharge date"}
+    - {id: earliest_per_patient, rule: "earliest remaining admission per patient (by admittime, then hadm_id)"}
+    - {id: in_a_split_period, rule: "index period (temporal_validation.period) inside the split's years"}
+  time_zero: admissions.dischtime of the index admission
+
+outcome:                                # [4]
+  name: death_within_365_days
+  horizon_days: 365
+  death: R16                            # deathtime of a later admission, else patients.dod (day resolution)
+  timing: >-
+    minute-resolution deaths: death_time - time_zero <= 365 days; day-resolution deaths:
+    death_date - date(time_zero) <= 365 days. A day-resolution death on the discharge date counts as day 0.
+  intervals_days: [[0, 30], [31, 90], [91, 365]]
+  follow_up_check: >-
+    every index patient must have an R17 follow-up end at or after time_zero + 365 days, or a death
+    within 365 days; otherwise the run stops before any model is fitted
+
+temporal_validation:                    # [5]
+  period: >-
+    floor of the midpoint of the index admission's R19 range (real_year_from, real_year_to) after
+    clipping the range to the version's coverage years
+  splits:
+    primary: {requires_version: "3.1", development: [2008, 2019], test: [2020, 2022]}
+    secondary: {development: [2008, 2016], test: [2017, 2019]}
+  min_test_events: 100
+  min_test_nonevents: 100
+
+windows:                                # [6.1]
+  availability: "an event is used only when available_time <= time_zero (R14, R15)"
+  index: {from: "care start of the index admission (R01)", to: time_zero}
+  prior_year: {from: "index care start - 365 days", to: "index care start"}
+  all_history: {from: "first record of the patient", to: "index care start"}
+  all_history_and_index: {from: "first record of the patient", to: time_zero}
+  last_24h: {from: "time_zero - 24 hours", to: time_zero}
+
+labs:                                   # [6.3]
+  value: >-
+    last result in the window (latest event_time, then latest available_time), value_num in the canonical
+    unit (R11); results flagged unit_unresolved are missing
+  censored_results: >-
+    rule R21: when labevents.valuenum is null, a comment starting with '<' or 'LESS THAN' followed by a
+    number x gives x / 2, and one starting with '>' or 'GREATER THAN' followed by x gives x
+  concepts:                             # matched on d_labitems label, fluid and category, in every version
+    sodium: {label: Sodium, fluid: Blood, category: Chemistry, unit: mEq/L, demo_itemids: [50983, 52623]}
+    urea_nitrogen: {label: Urea Nitrogen, fluid: Blood, category: Chemistry, unit: mg/dL, demo_itemids: [51006, 52647]}
+    creatinine: {label: Creatinine, fluid: Blood, category: Chemistry, unit: mg/dL, demo_itemids: [50912, 52546]}
+    hemoglobin: {label: Hemoglobin, fluid: Blood, category: Hematology, unit: g/dL, demo_itemids: [51222]}
+    rdw: {label: RDW, fluid: Blood, category: Hematology, unit: "%", demo_itemids: [51277]}
+    albumin: {label: Albumin, fluid: Blood, category: Chemistry, unit: g/dL, demo_itemids: [50862, 53085]}
+    ntprobnp: {label: NTproBNP, fluid: Blood, category: Chemistry, unit: pg/mL, demo_itemids: [50963]}
+    troponin_t: {label: Troponin T, fluid: Blood, category: Chemistry, unit: ng/mL, demo_itemids: [51003]}
+
+omr:                                    # [6.4]
+  value: "latest parsed value (R13) in the prior-year window; values marked implausible are missing"
+  concepts: {bmi: bmi, systolic_bp: sbp}
+
+medications:                            # [6.5]
+  source: hosp.prescriptions (history.events of type prescription, joined on source_key for route)
+  active: "starttime <= time_zero and coalesce(stoptime, time_zero) >= time_zero - 24 hours"
+  oral_route_regex: "(^|[^A-Z])(PO|ORAL|NG|OG)([^A-Z]|$)"
+  match: "case-insensitive substring of prescriptions.drug"
+  classes:
+    beta_blocker: [metoprolol, carvedilol, bisoprolol, atenolol, nebivolol, labetalol, propranolol, nadolol]
+    ras_inhibitor: [lisinopril, enalapril, captopril, ramipril, quinapril, benazepril, fosinopril, trandolapril,
+                    moexipril, perindopril, losartan, valsartan, irbesartan, candesartan, olmesartan, telmisartan,
+                    azilsartan, eprosartan, sacubitril]
+    mra: [spironolactone, eplerenone]
+    loop_diuretic: [furosemide, torsemide, bumetanide, ethacrynic]
+
+comorbidities:                          # [6.2]
+  source: >-
+    MIT-LCP mimic-code mimic-iv/concepts_duckdb/comorbidity/charlson.sql at commit
+    e3e0310d9ad49dfba7947f630a55e4c7fdfa68f2 (MIT License), which implements the Quan et al. (2005)
+    ICD-9-CM and ICD-10 coding algorithms; atrial fibrillation and flutter added here
+  codes_from: "diagnoses_icd in any position, on the index admission and every earlier admission"
+  conditions:
+    myocardial_infarction: {charlson: [myocardial_infarct]}
+    peripheral_vascular_disease: {charlson: [peripheral_vascular_disease]}
+    cerebrovascular_disease: {charlson: [cerebrovascular_disease]}
+    dementia: {charlson: [dementia]}
+    chronic_pulmonary_disease: {charlson: [chronic_pulmonary_disease]}
+    diabetes: {charlson: [diabetes_without_cc, diabetes_with_cc]}
+    renal_disease: {charlson: [renal_disease]}
+    liver_disease: {charlson: [mild_liver_disease, severe_liver_disease]}
+    malignancy: {charlson: [malignant_cancer], unless: [metastatic_solid_tumor]}
+    metastatic_solid_tumour: {charlson: [metastatic_solid_tumor]}
+    atrial_fibrillation:
+      codes:
+        ICD-9-CM: {prefixes: ["42731", "42732"]}
+        ICD-10-CM: {prefixes: ["I48"]}
+  charlson_code_lists:
+    myocardial_infarct:
+      ICD-9-CM: {prefixes: ["410", "412"]}
+      ICD-10-CM: {prefixes: ["I21", "I22", "I252"]}
+    peripheral_vascular_disease:
+      ICD-9-CM: {prefixes: ["440", "441", "0930", "4373", "4471", "5571", "5579", "V434"], ranges: [["4431", "4439"]]}
+      ICD-10-CM: {prefixes: ["I70", "I71", "I731", "I738", "I739", "I771", "I790", "I792", "K551", "K558", "K559", "Z958", "Z959"]}
+    cerebrovascular_disease:
+      ICD-9-CM: {prefixes: ["36234"], ranges: [["430", "438"]]}
+      ICD-10-CM: {prefixes: ["G45", "G46", "H340"], ranges: [["I60", "I69"]]}
+    dementia:
+      ICD-9-CM: {prefixes: ["290", "2941", "3312"]}
+      ICD-10-CM: {prefixes: ["F00", "F01", "F02", "F03", "G30", "F051", "G311"]}
+    chronic_pulmonary_disease:
+      ICD-9-CM: {prefixes: ["4168", "4169", "5064", "5081", "5088"], ranges: [["490", "505"]]}
+      ICD-10-CM: {prefixes: ["I278", "I279", "J684", "J701", "J703"], ranges: [["J40", "J47"], ["J60", "J67"]]}
+    mild_liver_disease:
+      ICD-9-CM: {prefixes: ["570", "571", "0706", "0709", "5733", "5734", "5738", "5739", "V427", "07022", "07023", "07032", "07033", "07044", "07054"]}
+      ICD-10-CM: {prefixes: ["B18", "K73", "K74", "K700", "K701", "K702", "K703", "K709", "K713", "K714", "K715", "K717", "K760", "K762", "K763", "K764", "K768", "K769", "Z944"]}
+    diabetes_without_cc:
+      ICD-9-CM: {prefixes: ["2500", "2501", "2502", "2503", "2508", "2509"]}
+      ICD-10-CM: {prefixes: ["E100", "E101", "E106", "E108", "E109", "E110", "E111", "E116", "E118", "E119", "E120", "E121", "E126", "E128", "E129", "E130", "E131", "E136", "E138", "E139", "E140", "E141", "E146", "E148", "E149"]}
+    diabetes_with_cc:
+      ICD-9-CM: {prefixes: ["2504", "2505", "2506", "2507"]}
+      ICD-10-CM: {prefixes: ["E102", "E103", "E104", "E105", "E107", "E112", "E113", "E114", "E115", "E117", "E122", "E123", "E124", "E125", "E127", "E132", "E133", "E134", "E135", "E137", "E142", "E143", "E144", "E145", "E147"]}
+    renal_disease:
+      ICD-9-CM: {prefixes: ["582", "585", "586", "V56", "5880", "V420", "V451", "40301", "40311", "40391", "40402", "40403", "40412", "40413", "40492", "40493"], ranges: [["5830", "5837"]]}
+      ICD-10-CM: {prefixes: ["N18", "N19", "I120", "I131", "N032", "N033", "N034", "N035", "N036", "N037", "N052", "N053", "N054", "N055", "N056", "N057", "N250", "Z490", "Z491", "Z492", "Z940", "Z992"]}
+    malignant_cancer:
+      ICD-9-CM: {prefixes: ["2386"], ranges: [["140", "172"], ["1740", "1958"], ["200", "208"]]}
+      ICD-10-CM: {prefixes: ["C43", "C88"], ranges: [["C00", "C26"], ["C30", "C34"], ["C37", "C41"], ["C45", "C58"], ["C60", "C76"], ["C81", "C85"], ["C90", "C97"]]}
+    severe_liver_disease:
+      ICD-9-CM: {prefixes: ["4560", "4561", "4562"], ranges: [["5722", "5728"]]}
+      ICD-10-CM: {prefixes: ["I850", "I859", "I864", "I982", "K704", "K711", "K721", "K729", "K765", "K766", "K767"]}
+    metastatic_solid_tumor:
+      ICD-9-CM: {prefixes: ["196", "197", "198", "199"]}
+      ICD-10-CM: {prefixes: ["C77", "C78", "C79", "C80"]}
+
+hf_type:                                # [6.2]; from index-admission codes in any position
+  reduced: {ICD-10-CM: {prefixes: ["I502", "I504"]}, ICD-9-CM: {prefixes: ["4282", "4284"]}}
+  preserved: {ICD-10-CM: {prefixes: ["I503"]}, ICD-9-CM: {prefixes: ["4283"]}}
+  precedence: [reduced, preserved]      # a code of both kinds gives 'reduced'; neither gives 'unspecified'
+  reference: unspecified
+
+categories:                             # [6.6]; values not listed go to the last level and are counted
+  admission_type_group:
+    emergency: ["EW EMER.", "DIRECT EMER.", "URGENT"]
+    observation: ["EU OBSERVATION", "OBSERVATION ADMIT", "DIRECT OBSERVATION", "AMBULATORY OBSERVATION"]
+    elective: ["ELECTIVE", "SURGICAL SAME DAY ADMISSION"]
+  discharge_destination:
+    home: ["HOME"]
+    home_services: ["HOME HEALTH CARE"]
+    facility: ["SKILLED NURSING FACILITY", "REHAB", "CHRONIC/LONG TERM ACUTE CARE", "OTHER FACILITY",
+               "ASSISTED LIVING", "HEALTHCARE FACILITY", "PSYCH FACILITY"]
+    other_unknown: ["AGAINST ADVICE", null]
+  race_group:                           # subgroup checks only, never a predictor; prefix of upper(race)
+    White: ["WHITE"]
+    Black: ["BLACK"]
+    Hispanic or Latino: ["HISPANIC", "SOUTH AMERICAN"]
+    Asian: ["ASIAN"]
+    Unknown: ["UNKNOWN", "UNABLE TO OBTAIN", "PATIENT DECLINED TO ANSWER"]
+    Other: []
+
+# [6.7] Candidate predictors. parameters = degrees of freedom in the regression model.
+# transform: rcs3 = restricted cubic spline, knots at the development 10th, 50th and 90th percentiles;
+#   log = natural log; log1p = log(1 + x); linear; binary; categorical (first level is the reference).
+# missing: median = development median, no indicator; median_indicator = median plus a missing indicator
+#   (one more parameter, already counted); absent_is_no = no record means no; level = its own category.
+predictors:
+  # tier 1
+  - {name: age, tier: 1, parameters: 2, source: "R18 age at index admission; 'over 89' set to 90", window: index, transform: rcs3, missing: none}
+  - {name: sex, tier: 1, parameters: 1, source: "patients.gender (reference F)", window: index, transform: binary, missing: none}
+  - {name: length_of_stay, tier: 1, parameters: 1, source: "dischtime - admittime, days", window: index, transform: log1p, missing: none}
+  - {name: icu_during_index, tier: 1, parameters: 1, source: "an icu_stay period with the index hadm_id", window: index, transform: binary, missing: absent_is_no}
+  - {name: discharge_destination, tier: 1, parameters: 3, source: "admissions.discharge_location, categories.discharge_destination", window: index, transform: categorical, levels: [home, home_services, facility, other_unknown], missing: level}
+  - {name: prior_admissions_365d, tier: 1, parameters: 1, source: "admission periods starting in the window, not R02-excluded, capped at 5", window: prior_year, transform: linear, missing: absent_is_no}
+  - {name: renal_disease, tier: 1, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: chronic_pulmonary_disease, tier: 1, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: dementia, tier: 1, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: malignancy, tier: 1, parameters: 1, source: "comorbidities (without metastases)", window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: metastatic_solid_tumour, tier: 1, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: sodium, tier: 1, parameters: 2, source: labs.concepts.sodium, window: index, transform: rcs3, missing: median}
+  - {name: urea_nitrogen, tier: 1, parameters: 1, source: labs.concepts.urea_nitrogen, window: index, transform: log, missing: median}
+  - {name: hemoglobin, tier: 1, parameters: 1, source: labs.concepts.hemoglobin, window: index, transform: linear, missing: median}
+  - {name: ntprobnp, tier: 1, parameters: 2, source: labs.concepts.ntprobnp, window: index, transform: log, missing: median_indicator}
+  # tier 2
+  - {name: insurance_group, tier: 2, parameters: 2, source: "R20 insurance group", window: index, transform: categorical, levels: [Medicare, Medicaid, Other], missing: level}
+  - {name: admission_type_group, tier: 2, parameters: 2, source: "admissions.admission_type, categories.admission_type_group", window: index, transform: categorical, levels: [emergency, observation, elective], missing: level}
+  - {name: prior_ed_visits_365d, tier: 2, parameters: 1, source: "ed_visit periods (ED visits without admission) starting in the window, capped at 5", window: prior_year, transform: linear, missing: absent_is_no}
+  - {name: prior_hf_admission, tier: 2, parameters: 1, source: "an earlier admission with a cohort heart-failure code in any position", window: all_history, transform: binary, missing: absent_is_no}
+  - {name: outpatient_lab_days_365d, tier: 2, parameters: 1, source: "distinct dates with outpatient lab events (R04 encounter_type outpatient)", window: prior_year, transform: log1p, missing: absent_is_no}
+  - {name: myocardial_infarction, tier: 2, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: cerebrovascular_disease, tier: 2, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: diabetes, tier: 2, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: liver_disease, tier: 2, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: atrial_fibrillation, tier: 2, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: peripheral_vascular_disease, tier: 2, parameters: 1, source: comorbidities, window: all_history_and_index, transform: binary, missing: absent_is_no}
+  - {name: hf_type, tier: 2, parameters: 2, source: hf_type, window: index, transform: categorical, levels: [unspecified, reduced, preserved], missing: level}
+  - {name: creatinine, tier: 2, parameters: 1, source: labs.concepts.creatinine, window: index, transform: log, missing: median}
+  - {name: rdw, tier: 2, parameters: 1, source: labs.concepts.rdw, window: index, transform: linear, missing: median}
+  - {name: albumin, tier: 2, parameters: 2, source: labs.concepts.albumin, window: index, transform: linear, missing: median_indicator}
+  - {name: troponin_t, tier: 2, parameters: 2, source: labs.concepts.troponin_t, window: index, transform: log, missing: median_indicator}
+  - {name: bmi, tier: 2, parameters: 2, source: omr.concepts.bmi, window: prior_year, transform: linear, missing: median_indicator}
+  - {name: systolic_bp, tier: 2, parameters: 2, source: omr.concepts.systolic_bp, window: prior_year, transform: linear, missing: median_indicator}
+  - {name: beta_blocker, tier: 2, parameters: 1, source: medications.classes.beta_blocker, window: last_24h, transform: binary, missing: absent_is_no}
+  - {name: ras_inhibitor, tier: 2, parameters: 1, source: medications.classes.ras_inhibitor, window: last_24h, transform: binary, missing: absent_is_no}
+  - {name: mra, tier: 2, parameters: 1, source: medications.classes.mra, window: last_24h, transform: binary, missing: absent_is_no}
+  - {name: loop_diuretic, tier: 2, parameters: 1, source: medications.classes.loop_diuretic, window: last_24h, transform: binary, missing: absent_is_no}
+
+preprocessing:                          # [7]; estimated on the development data, inside every bootstrap replicate
+  winsorise_percentiles: [1, 99]        # continuous predictors, after the transform
+  spline_knot_percentiles: [10, 50, 90]
+
+sample_size:                            # [8]
+  method: Riley et al. 2020, binary outcome, three criteria
+  shrinkage_target: 0.9
+  r2_delta: 0.05
+  risk_margin: 0.05
+  r2_from: anticipated C-statistic (Riley, Van Calster and Collins 2021), binormal linear predictor
+  anticipated_c_statistic: [0.70, 0.75, 0.80]
+  anticipated_prevalence: [0.25, 0.29]
+  decision_c_statistic: 0.70            # used with the observed development prevalence at run time
+  rule: >-
+    tiers 1 and 2 when the development set reaches their minimum sample size; otherwise tier 1 alone;
+    if it does not reach the tier-1 minimum either, tier 1 is still fitted and the run is flagged
+
+models:                                 # [9]
+  logistic:
+    estimator: "maximum-likelihood logistic regression (statsmodels GLM, binomial family, logit link)"
+    shrinkage: "uniform: coefficients times min(1, bootstrap calibration slope), intercept re-estimated"
+  gradient_boosting:
+    estimator: "scikit-learn HistGradientBoostingClassifier"
+    fixed: {learning_rate: 0.05, max_iter: 2000, early_stopping: true, validation_fraction: 0.1,
+            n_iter_no_change: 50, scoring: loss}
+    grid: {max_leaf_nodes: [7, 15, 31], min_samples_leaf: [20, 100], l2_regularization: [0.0, 1.0]}
+    tuning: "5-fold stratified cross-validation on the development set, lowest mean log loss"
+    missing: "native handling; no imputation and no indicators"
+    categorical: one-hot
+  reported_model_rule: >-
+    logistic regression is the reported model unless gradient boosting improves the temporal-test
+    C-statistic by at least 0.02 with a paired-bootstrap 95% CI above 0, and has a temporal-test calibration
+    slope between 0.8 and 1.2
+
+validation:                             # [10]
+  internal: {method: bootstrap optimism correction, replicates: 200, repeat_whole_pipeline: true}
+  temporal: {fit: "once on the whole development set, applied unchanged", ci: percentile bootstrap, replicates: 1000}
+  model_comparison: {method: paired bootstrap of the test set, replicates: 1000}
+
+metrics:                                # [11]
+  discrimination: [c_statistic]
+  calibration: [observed_expected_ratio, calibration_intercept, calibration_slope, ici, e50, e90,
+                calibration_curve, calibration_deciles]
+  calibration_curve: {smoother: lowess, frac: 0.75, iterations: 0, reported_between_percentiles: [5, 95]}
+  overall: [brier, scaled_brier]
+  decision_curve: {from: 0.05, to: 0.50, step: 0.01, key_thresholds: [0.10, 0.20, 0.30]}
+
+predictor_value:                        # [12]
+  logistic: >-
+    likelihood-ratio chi-square for dropping all of a predictor's parameters, and odds ratios per
+    interquartile range (continuous) or per level (categorical), with 95% CI
+  gradient_boosting: "permutation importance on the temporal test set: drop in C-statistic, 20 repeats"
+  horizons: >-
+    interval-specific logistic models for death in days 0-30, 31-90 and 91-365 among patients alive at the
+    start of each interval, same predictors and transforms, development set
+
+subgroups:                              # [13]; temporal test set, reported model
+  min_events: 50
+  min_nonevents: 50
+  groups:
+    sex: [F, M]
+    age_band: {"18-64": [18, 64], "65-79": [65, 79], "80 and over": [80, null]}
+    race_group: categories.race_group
+    insurance_group: [Medicare, Medicaid, Other]
+    icd_version: [9, 10]                # of the index principal diagnosis
+    icu_during_index: [true, false]
+    hf_type: [unspecified, reduced, preserved]
+  metrics: [c_statistic, observed_expected_ratio, calibration_slope]
+
+sensitivity:                            # [14]
+  S1: "strict availability: comorbidities and prior_hf_admission from earlier admissions only; hf_type dropped"
+  S2: "discharges to hospice kept, with a hospice indicator"
+  S3: "index stays of 24 hours or longer only"
+  S4: "secondary temporal split (develop 2008-2016, test 2017-2019)"
+  S5: "logistic model without missing indicators (median imputation only)"
+  S6: "temporal test without index admissions whose clipped R19 range spans both split periods"
+  S7: "test-period update of the intercept (recalibration in the large)"
+
+disclosure:                             # [15]
+  min_cell: 10
+  outputs_dir: outputs/aggregate
+  rules:
+    - "any count from 1 to 9 is shown as '<10'"
+    - "a percentage, rate or mean whose numerator or denominator is suppressed is suppressed"
+    - "when one cell of a row or column that has a shown total is suppressed, the next smallest cell is suppressed too"
+    - "calibration deciles with fewer than 10 events or 10 non-events show no observed risk"
+    - "subgroup and sensitivity results are shown only when every count behind them passes"
+  never_reported: [individual rows, minimum, maximum, percentiles below the 5th or above the 95th,
+                   model intercept, spline basis coefficients, fitted model objects]

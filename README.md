@@ -13,6 +13,8 @@ aggregate outputs. No data, derived data or fitted models are stored in this rep
 - Reconciliation rules with their counts on the demo: [reports/demo/rules.md](reports/demo/rules.md)
 - Patient histories built on the demo: [reports/demo/histories.md](reports/demo/histories.md)
 - Three candidate prognostic questions: [docs/04_prognostic_questions.md](docs/04_prognostic_questions.md)
+- Pre-specified analysis plan for one-year mortality after a heart-failure hospitalisation, frozen with SHA-256
+  sums that the analysis code checks before it runs: [docs/05_analysis_plan.md](docs/05_analysis_plan.md)
 
 ## Development
 
@@ -26,5 +28,6 @@ uv run mimic-histories build-db --mimic-version demo-2.2 \
 uv run mimic-histories inventory                      # writes reports/demo/inventory.{yaml,md}
 uv run mimic-histories rules                          # writes reports/demo/rules.{yaml,md}
 uv run mimic-histories histories                      # builds history.events and history.periods; writes reports/demo/histories.{yaml,md}
+uv run mimic-histories plan                           # checks the frozen analysis plan; prints its sample-size table
 uv run pytest
 ```

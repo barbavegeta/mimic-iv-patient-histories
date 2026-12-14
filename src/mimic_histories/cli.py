@@ -103,6 +103,27 @@ def _cmd_histories(args) -> int:
     return 0
 
 
+def _cmd_plan(args) -> int:
+    from .plan import (FROZEN_SUMS, PlanChangedError, anticipated_sample_sizes, frozen_sums, load_plan,
+                       parameter_count)
+
+    try:
+        spec = load_plan()
+    except PlanChangedError as e:
+        print(f"PROBLEM {e}", file=sys.stderr)
+        return 1
+    print(f"analysis plan version {spec['plan_version']}, frozen on {spec['frozen_on']} ({FROZEN_SUMS}):")
+    for path, digest in frozen_sums().items():
+        print(f"  {digest}  {path}")
+    print(f"candidate parameters: tier 1 {parameter_count(spec, (1,))}, tiers 1 and 2 {parameter_count(spec)}")
+    print("anticipated minimum development sample sizes (Riley et al. 2020):")
+    print("  tiers  params  prevalence  C     R2_cs   n_required  events")
+    for r in anticipated_sample_sizes(spec):
+        print(f"  {r['tiers']:<5}  {r['parameters']:>6}  {r['prevalence']:>10.2f}  {r['c_statistic']:.2f}  "
+              f"{r['r2_cs']:.4f}  {r['n_required']:>10,}  {r['events_required']:>6,}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mimic-histories",
@@ -144,6 +165,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--memory-limit", default="1GB")
     p.set_defaults(func=_cmd_histories)
+
+    p = sub.add_parser("plan", help="check the frozen analysis plan and print its sample-size table")
+    p.set_defaults(func=_cmd_plan)
     return parser
 
 
