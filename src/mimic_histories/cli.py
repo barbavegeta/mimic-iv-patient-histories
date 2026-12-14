@@ -80,6 +80,29 @@ def _cmd_rules(args) -> int:
     return 0
 
 
+def _cmd_histories(args) -> int:
+    from .histories import build_histories
+    from .load import connect, db_version
+    from .versions import get_profile
+
+    con = connect(args.db, threads=args.threads, memory_limit=args.memory_limit)
+    profile = get_profile(db_version(con))
+    build_histories(con, profile)
+    if not profile.is_demo:
+        # No counts on the terminal for full data: aggregates leave only through `make full-run`.
+        con.close()
+        print(f"built history.events and history.periods in {args.db}")
+        return 0
+    from .histories_report import summarise, write_markdown, write_yaml
+
+    summary = summarise(con)
+    con.close()
+    write_yaml(summary, args.out / "histories.yaml")
+    write_markdown(summary, args.out / "histories.md")
+    print(f"built history.events and history.periods; wrote {args.out / 'histories.md'}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mimic-histories",
@@ -114,6 +137,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--memory-limit", default="1GB")
     p.set_defaults(func=_cmd_rules)
+
+    p = sub.add_parser("histories", help="build history.events and history.periods (report: demo only)")
+    p.add_argument("--db", type=Path, default=DEMO_DB)
+    p.add_argument("--out", type=Path, default=Path("reports/demo"))
+    p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--memory-limit", default="1GB")
+    p.set_defaults(func=_cmd_histories)
     return parser
 
 

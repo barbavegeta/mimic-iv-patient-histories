@@ -22,6 +22,14 @@ _SAMPLE = {
 }
 
 
+def create_empty_mimic(con) -> None:
+    """Create every MIMIC-IV table (schemas hosp and icu) with its full column list and no rows."""
+    con.execute("CREATE SCHEMA IF NOT EXISTS hosp; CREATE SCHEMA IF NOT EXISTS icu;")
+    for table, spec in schema()["tables"].items():
+        cols = ", ".join(f"{c['name']} {c['type']}" for c in spec["columns"])
+        con.execute(f"CREATE TABLE {spec['module']}.{table} ({cols})")
+
+
 def write_release(root: Path, *, demo: bool, rows: int = 2, overrides: dict | None = None) -> Path:
     """Write every table as .csv.gz with ``rows`` rows of type-valid synthetic values.
 
