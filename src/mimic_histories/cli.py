@@ -11,12 +11,45 @@ from . import __version__
 
 DEMO_DIR = Path("data/demo/mimic-iv-demo-2.2")
 DEMO_DB = Path("data/demo/mimic_iv_demo_2.2.duckdb")
+OMOP_DIR = Path("data/demo/mimic-iv-demo-omop-0.9")
+DEMO_V1_DIR = Path("data/demo/mimic-iv-demo-1.0")
 
 
 def _cmd_fetch_demo(args) -> int:
     from .fetch import fetch_demo
 
     fetch_demo(args.dest)
+    return 0
+
+
+def _cmd_fetch_omop_demo(args) -> int:
+    from .fetch import fetch_omop_demo
+
+    fetch_omop_demo(args.dest)
+    return 0
+
+
+def _cmd_fetch_demo_v1(args) -> int:
+    from .fetch import fetch_demo_v1
+
+    fetch_demo_v1(args.dest)
+    return 0
+
+
+def _cmd_omop_compare(args) -> int:
+    from .omop_compare import OmopCompareError, compare, open_inputs, write_markdown, write_yaml
+
+    try:
+        con = open_inputs(args.db, args.omop_dir, args.v1_dir, threads=args.threads,
+                          memory_limit=args.memory_limit)
+    except OmopCompareError as e:
+        print(e, file=sys.stderr)
+        return 2
+    result = compare(con)
+    con.close()
+    write_yaml(result, args.out / "omop_comparison.yaml")
+    write_markdown(result, args.out / "omop_comparison.md")
+    print(f"wrote {args.out / 'omop_comparison.yaml'} and {args.out / 'omop_comparison.md'}")
     return 0
 
 
@@ -180,6 +213,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dest", type=Path, default=DEMO_DIR)
     p.set_defaults(func=_cmd_fetch_demo)
 
+    p = sub.add_parser("fetch-omop-demo", help="download and verify the open OMOP conversion of the demo")
+    p.add_argument("--dest", type=Path, default=OMOP_DIR)
+    p.set_defaults(func=_cmd_fetch_omop_demo)
+
+    p = sub.add_parser("fetch-demo-v1", help="download and verify the demo v1.0 tables the OMOP comparison "
+                                             "reads")
+    p.add_argument("--dest", type=Path, default=DEMO_V1_DIR)
+    p.set_defaults(func=_cmd_fetch_demo_v1)
+
     p = sub.add_parser("build-db", help="load a MIMIC-IV CSV release into DuckDB, with checks")
     p.add_argument("--data-dir", type=Path, default=None,
                    help="folder holding hosp/ and icu/ (default: $MIMIC_IV_DIR)")
@@ -223,6 +265,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="aggregate outputs (default outputs/demo; outputs/aggregate after review)")
     p.add_argument("--out", type=Path, default=Path("outputs/demo/report"))
     p.set_defaults(func=_cmd_report)
+
+    p = sub.add_parser("omop-compare", help="compare the histories with the open OMOP conversion (demo only)")
+    p.add_argument("--db", type=Path, default=DEMO_DB)
+    p.add_argument("--omop-dir", type=Path, default=OMOP_DIR)
+    p.add_argument("--v1-dir", type=Path, default=DEMO_V1_DIR)
+    p.add_argument("--out", type=Path, default=Path("reports/demo"))
+    p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--memory-limit", default="2GB")
+    p.set_defaults(func=_cmd_omop_compare)
 
     p = sub.add_parser("plan", help="check the frozen analysis plan and print its sample-size table")
     p.set_defaults(func=_cmd_plan)

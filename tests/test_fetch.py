@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import zipfile
 
 import pytest
 
@@ -46,3 +47,39 @@ def test_corrupted_file_is_refused(tmp_path, monkeypatch):
     (mirror / "hosp" / "x.csv.gz").write_bytes(b"tampered")
     with pytest.raises(fetch.ChecksumError, match="mismatch"):
         fetch.fetch_demo(tmp_path / "dest", base_url=mirror.as_uri() + "/", log=lambda *_: None)
+
+
+def _omop_mirror(tmp_path, tamper=False):
+    files = {"1_omop_data_csv/person.csv": b"person_id\n1\n", "LICENSE.txt": b"ODbL\n",
+             "2_achilles_json/person.json": b"{}"}
+    mirror = tmp_path / "omop_mirror"
+    mirror.mkdir()
+    sums = "".join(f"{hashlib.sha256(v).hexdigest()} {k}\n" for k, v in files.items())
+    (mirror / "SHA256SUMS.txt").write_text(sums)
+    with zipfile.ZipFile(mirror / "release.zip", "w") as z:
+        for k, v in files.items():
+            z.writestr("mimic-iv-demo-omop-0.9/" + k, b"tampered" if tamper else v)
+    return mirror, hashlib.sha256(sums.encode()).hexdigest()
+
+
+def test_omop_fetch_extracts_only_the_cdm_tables_and_reuses(tmp_path, monkeypatch):
+    mirror, sums_hash = _omop_mirror(tmp_path)
+    monkeypatch.setattr(fetch, "OMOP_SHA256SUMS_SHA256", sums_hash)
+    dest, logs = tmp_path / "dest", []
+    got = fetch.fetch_omop_demo(dest, base_url=mirror.as_uri() + "/",
+                                zip_url=(mirror / "release.zip").as_uri(), log=logs.append)
+    assert set(got) == {"1_omop_data_csv/person.csv", "LICENSE.txt"}
+    assert (dest / "1_omop_data_csv" / "person.csv").read_bytes() == b"person_id\n1\n"
+    assert not (dest / "2_achilles_json").exists() and not (dest / "release.zip").exists()
+    # a second call needs no zip at all
+    fetch.fetch_omop_demo(dest, base_url=mirror.as_uri() + "/",
+                          zip_url=(mirror / "absent.zip").as_uri(), log=logs.append)
+    assert "0 extracted, 2 reused" in logs[-1]
+
+
+def test_omop_fetch_refuses_a_tampered_zip(tmp_path, monkeypatch):
+    mirror, sums_hash = _omop_mirror(tmp_path, tamper=True)
+    monkeypatch.setattr(fetch, "OMOP_SHA256SUMS_SHA256", sums_hash)
+    with pytest.raises(fetch.ChecksumError, match="mismatch after extraction"):
+        fetch.fetch_omop_demo(tmp_path / "dest", base_url=mirror.as_uri() + "/",
+                              zip_url=(mirror / "release.zip").as_uri(), log=lambda *_: None)

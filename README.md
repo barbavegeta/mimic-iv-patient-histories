@@ -15,6 +15,9 @@ aggregate outputs. No data, derived data or fitted models are stored in this rep
 - Three candidate prognostic questions: [docs/04_prognostic_questions.md](docs/04_prognostic_questions.md)
 - Pre-specified analysis plan for one-year mortality after a heart-failure hospitalisation, frozen with SHA-256
   sums that the analysis code checks before it runs: [docs/05_analysis_plan.md](docs/05_analysis_plan.md)
+- What the open OMOP conversion of the demo keeps, collapses and loses, compared with the histories:
+  [docs/07_omop_comparison.md](docs/07_omop_comparison.md), with counts in
+  [reports/demo/omop_comparison.md](reports/demo/omop_comparison.md)
 
 ## Development
 
@@ -31,6 +34,9 @@ uv run mimic-histories histories                      # builds history.events an
 uv run mimic-histories plan                           # checks the frozen analysis plan; prints its sample-size table
 uv run mimic-histories analyse                        # the whole analysis on the demo (shape run); writes outputs/demo/
 uv run mimic-histories report                         # results tables, flow diagram and figures from outputs/demo/
+uv run mimic-histories fetch-omop-demo                # download + verify the open OMOP conversion of the demo
+uv run mimic-histories fetch-demo-v1                  # and the demo v1.0 tables it is compared against
+uv run mimic-histories omop-compare                   # writes reports/demo/omop_comparison.{yaml,md}
 uv run pytest
 ```
 

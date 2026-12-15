@@ -291,3 +291,82 @@ def test_results_report_refuses_another_plan_or_a_small_count(analysis_out, tmp_
     with pytest.raises(ReportError, match="count from 1 to 9"):
         render(small, tmp_path / "r2")
     assert not (tmp_path / "r1").exists() and not (tmp_path / "r2").exists()
+
+
+OMOP_DIR = DEMO_DB.parent / "mimic-iv-demo-omop-0.9"
+DEMO_V1_DIR = DEMO_DB.parent / "mimic-iv-demo-1.0"
+needs_omop = pytest.mark.skipif(not (OMOP_DIR / "1_omop_data_csv").exists() or not (DEMO_V1_DIR / "core").exists(),
+                                reason="OMOP demo or demo v1.0 not fetched")
+
+
+@pytest.fixture(scope="module")
+def omop_result(analysis_out):
+    from mimic_histories.omop_compare import compare, open_inputs
+
+    db = analysis_out[0].parent / "demo.duckdb"  # the copy the analysis built its histories in
+    con = open_inputs(db, OMOP_DIR, DEMO_V1_DIR, threads=1)
+    result = compare(con)
+    con.close()
+    return result
+
+
+@needs_omop
+def test_omop_comparison_counts_add_up(omop_result):
+    r = omop_result
+    p, v = r["patients_and_deaths"], r["admissions_and_visits"]
+    assert p["persons"] == p["persons_matched_to_subject_id"] == 100
+    d = p["deaths"]
+    assert d["histories"] == sum(d["histories_by_source"].values())
+    assert d["omop_same_date_as_histories"] <= d["omop"] <= d["histories"]
+    hf = p["heart_failure_cohort"]
+    assert hf["of_which_in_omop_death"] <= hf["deaths_within_365_days"] <= hf["index_admissions"]
+    assert sum(c["admissions"] for c in v["by_visit_concept"]) == v["omop_visits_from_admissions"]
+    assert sum(c["heart_failure_index_admissions"] for c in v["by_visit_concept"]) == hf["index_admissions"]
+    for name, x in r["sources"].items():
+        if "v1_rows_in_omop" in x:
+            assert 0 <= x["v1_rows_in_omop"] <= x["v1_rows"], name
+        if "histories_rows_in_omop" in x:
+            assert 0 <= x["histories_rows_in_omop"] <= x["histories_rows"], name
+    lv = r["time_values"]["lab_values_one_to_one"]
+    assert lv["rows"] == (lv["same_number"] + lv["both_without_number"] + lv["number_in_omop_only"]
+                          + lv["number_in_mimic_only"] + lv["different_number"])
+    assert lv["different_number_is_another_itemid_at_that_time"] <= lv["different_number"]
+    s = r["transfers_and_icu_stays"]
+    lost = sum(x["rows"] for x in s["v1_transfers_not_in_omop"])
+    assert s["omop_transfer_rows"] + lost == s["v1_transfers_excluding_discharge"]
+
+
+@needs_omop
+def test_omop_comparison_page_and_yaml(omop_result, tmp_path):
+    import yaml
+
+    from mimic_histories.omop_compare import render, write_yaml
+
+    page = render(omop_result)
+    for heading in ("## Patients, calendar period and deaths", "## Admissions and visits",
+                    "## Transfers and ICU stays", "## Event sources", "## Times and values", "## Provenance"):
+        assert heading in page, heading
+    write_yaml(omop_result, tmp_path / "c.yaml")
+    assert yaml.safe_load((tmp_path / "c.yaml").read_text())["patients_and_deaths"]["persons"] == 100
+
+
+def test_omop_comparison_needs_its_inputs(tmp_path):
+    from mimic_histories.omop_compare import OmopCompareError, open_inputs
+
+    with pytest.raises(OmopCompareError, match="fetch-omop-demo"):
+        open_inputs(DEMO_DB, tmp_path / "none", tmp_path / "none")
+
+
+@needs_omop
+def test_omop_comparison_refuses_non_demo_database(tmp_path):
+    import duckdb
+
+    from mimic_histories.omop_compare import OmopCompareError, open_inputs
+
+    db = tmp_path / "x.duckdb"
+    con = duckdb.connect(str(db))
+    con.execute("CREATE SCHEMA meta; CREATE TABLE meta.load (key VARCHAR, value VARCHAR); "
+                "INSERT INTO meta.load VALUES ('mimic_version', '3.1')")
+    con.close()
+    with pytest.raises(OmopCompareError, match="demo v2.2 only"):
+        open_inputs(db, OMOP_DIR, DEMO_V1_DIR)

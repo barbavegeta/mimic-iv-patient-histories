@@ -1,0 +1,306 @@
+patients_and_deaths:
+  persons: 100
+  persons_matched_to_subject_id: 100
+  year_of_birth_is_anchor_year_minus_anchor_age: 100
+  anchors_same_in_v1_and_v22: 100
+  calendar_period:
+    histories_admissions_with_period: 275
+    omop_columns_for_period: 0
+  deaths:
+    histories: 31
+    histories_by_source:
+      patients.dod: 16
+      admissions.deathtime: 15
+    v1_patients_dod: 0
+    v1_admissions_deathtime: 15
+    omop: 15
+    omop_same_date_as_histories: 15
+  heart_failure_cohort:
+    index_admissions: 7
+    deaths_within_365_days: 4
+    of_which_in_omop_death: 1
+admissions_and_visits:
+  admissions_v22: 275
+  admissions_v1_identical: 275
+  omop_visits_from_admissions: 275
+  start_equals_histories_care_start: 274
+  end_equals_dischtime: 275
+  end_before_histories_care_end: 275
+  by_visit_concept:
+  - visit_concept_id: 8870
+    name: Emergency Room - Hospital
+    admissions: 119
+    heart_failure_index_admissions: 3
+  - visit_concept_id: 581385
+    name: Observation Room
+    admissions: 82
+    heart_failure_index_admissions: 1
+  - visit_concept_id: 262
+    name: Emergency Room and Inpatient Visit
+    admissions: 38
+    heart_failure_index_admissions: 2
+  - visit_concept_id: 8883
+    name: Ambulatory Surgical Center
+    admissions: 18
+    heart_failure_index_admissions: 0
+  - visit_concept_id: 9201
+    name: Inpatient Visit
+    admissions: 13
+    heart_failure_index_admissions: 1
+  - visit_concept_id: 38004207
+    name: Ambulatory Clinic / Center
+    admissions: 5
+    heart_failure_index_admissions: 0
+  inpatient_concept_admissions: 51
+  inpatient_concept_heart_failure_index: 3
+  heart_failure_index_admissions: 7
+  day_visits: 577
+  v1_labs_without_hadm_in_omop:
+    day_visit: 16803
+    admission: 7766
+  histories_labs_without_hadm:
+    ed_visit: 1638
+    admission: 8335
+    outpatient: 18447
+transfers_and_icu_stays:
+  v1_transfers_excluding_discharge: 915
+  omop_transfer_rows: 861
+  v1_transfers_not_in_omop:
+  - eventtype: ED
+    without_hadm_id: true
+    rows: 54
+  histories_ed_visits_without_admission: 54
+  transfer_ids_shared_by_v1_and_v22: 0
+  omop_service_rows: 44
+  v1_services: 319
+  omop_waveform_rows: 13393
+  omop_waveform_patients: 6
+  icu_stays_v22: 140
+  icu_stays_v1_identical: 140
+  icu_stays_spanning_several_units: 11
+  omop_transfer_rows_in_icu_units: 176
+  omop_chart_rows: 231231
+  omop_chart_rows_with_visit_detail: 0
+  histories_chart_rows: 644659
+  histories_chart_rows_with_stay_id: 644659
+sources:
+  labevents:
+    v1_rows: 105556
+    v1_rows_in_omop: 98396
+    v1_itemids: 496
+    v1_itemids_in_omop: 423
+    histories_rows: 107727
+    histories_rows_in_v1: 105540
+    histories_rows_in_omop: 98380
+    omop_rows: 104604
+    omop_rows_matching_no_v1_row: 6208
+    of_which_itemid_not_used_for_that_patient_in_v1: 6202
+    itemids_named_differently:
+    - itemid: 52167
+      omop_name: RDW-SD|Blood|Hematology
+      v1_label: PTT mea
+      v22_label: PTT mea
+      omop_rows: 1495
+    - itemid: 52130
+      omop_name: Immature Granulocytes|Blood|Hematology
+      v1_label: Histiocytes
+      v22_label: Histiocytes
+      omop_rows: 214
+    - itemid: 51611
+      omop_name: eAG|Blood|Chemistry
+      v1_label: Down Syndrome Risk
+      v22_label: Down Syndrome Risk
+      omop_rows: 115
+    - itemid: 52166
+      omop_name: RBC Morphology|Blood|Hematology
+      v1_label: PTT-LA
+      v22_label: PTT-LA
+      omop_rows: 24
+    - itemid: 52060
+      omop_name: Total Nucleated Cells, Ascites|Ascites|Hematology
+      v1_label: Myelos#
+      v22_label: Myelos#
+      omop_rows: 21
+    - itemid: 51984
+      omop_name: Oxycodone|Urine|Chemistry
+      v1_label: Ketone
+      v22_label: Ketone
+      omop_rows: 15
+    - itemid: 52386
+      omop_name: Total Nucleated Cells, Pleural|Pleural|Hematology
+      v1_label: Monos#
+      v22_label: Monos#
+      omop_rows: 9
+    - itemid: 52267
+      omop_name: Monocytes|Cerebrospinal Fluid|Hematology
+      v1_label: Macrophage#
+      v22_label: Macrophage#
+      omop_rows: 8
+    - itemid: 52280
+      omop_name: RBC, CSF|Cerebrospinal Fluid|Hematology
+      v1_label: Plasma#
+      v22_label: Plasma#
+      omop_rows: 8
+    - itemid: 52281
+      omop_name: Total Nucleated Cells, CSF|Cerebrospinal Fluid|Hematology
+      v1_label: Polys
+      v22_label: Polys
+      omop_rows: 8
+    - itemid: 51788
+      omop_name: Glucose, CSF|Cerebrospinal Fluid|Chemistry
+      v1_label: Cryptococ
+      v22_label: Cryptococ
+      omop_rows: 7
+    - itemid: 51800
+      omop_name: Total Protein, CSF|Cerebrospinal Fluid|Chemistry
+      v1_label: Potassium, CSF
+      v22_label: Potassium, CSF
+      omop_rows: 7
+    - itemid: 52261
+      omop_name: Macrophage|Cerebrospinal Fluid|Hematology
+      v1_label: 'Hypersegmented Neutrophils #'
+      v22_label: 'Hypersegmented Neutrophils #'
+      omop_rows: 4
+    - itemid: 51596
+      omop_name: Cytomegalovirus Viral Load|Blood|Chemistry
+      v1_label: Creatine Kinase, Isoenzyme MM
+      v22_label: Creatine Kinase, Isoenzyme MM
+      omop_rows: 3
+    - itemid: 52021
+      omop_name: Estimated GFR (MDRD equation)|Blood|Blood Gas
+      v1_label: Abz
+      v22_label: Abz
+      omop_rows: 1
+  chartevents:
+    v1_rows: 667703
+    v1_rows_in_omop: 231231
+    v1_itemids: 1317
+    v1_itemids_in_omop: 153
+    histories_rows: 644659
+    histories_rows_in_v1: 643500
+    histories_rows_in_omop: 217527
+  datetimeevents:
+    v1_rows: 15280
+    v1_rows_in_omop: 484
+    v1_itemids: 87
+    v1_itemids_in_omop: 54
+    histories_rows: 15280
+    histories_rows_in_v1: 15280
+    histories_rows_in_omop: 484
+    v1_rows_in_omop_at_value_time: 13638
+  procedureevents:
+    v1_rows: 1468
+    v1_rows_in_omop: 1318
+    v1_itemids: 82
+    v1_itemids_in_omop: 66
+    histories_rows: 1468
+    histories_rows_in_v1: 1468
+    histories_rows_in_omop: 1318
+  outputevents:
+    v1_rows: 9362
+    v1_rows_in_omop: 0
+    v1_itemids: 39
+    v1_itemids_in_omop: 0
+    histories_rows: 9362
+    histories_rows_in_v1: 9362
+    histories_rows_in_omop: 0
+  inputevents:
+    v1_rows: 20404
+    histories_rows: 20404
+    note: not converted
+  emar:
+    v1_rows: 35211
+    histories_rows: 35835
+    note: not converted
+  prescriptions:
+    v1_rows: 18154
+    v1_rows_in_omop: 18151
+    histories_rows: 18087
+    histories_rows_in_omop: 18084
+    omop_rows: 18229
+    omop_rows_without_standard_concept: 546
+  microbiologyevents:
+    v1_rows: 2885
+    histories_rows: 2899
+    omop_specimen_rows: 150
+    omop_measurement_rows: 870
+    note: restructured (counts below)
+  diagnoses_icd:
+    v1_rows: 4506
+    v1_rows_in_omop: 4456
+    histories_rows: 4506
+    histories_rows_in_omop: 4456
+  procedures_icd:
+    v1_rows: 722
+    v1_rows_in_omop: 305
+    histories_rows: 722
+    histories_rows_in_omop: 305
+    v1_icd9_rows: 401
+    v1_icd9_rows_in_omop: 0
+  hcpcsevents:
+    v1_rows: 61
+    v1_rows_in_omop: 61
+    histories_rows: 61
+    histories_rows_in_omop: 61
+  drgcodes:
+    v1_rows: 454
+    v1_rows_in_omop: 448
+    histories_rows: 454
+    histories_rows_in_omop: 448
+  omr:
+    v1_rows: null
+    histories_rows: 3836
+    note: not in v1.0
+time_values:
+  lab_available_time:
+    histories_rows: 107727
+    median_minutes_after_charttime: 65.0
+    more_than_1_hour_after: 57661
+    more_than_24_hours_after: 425
+    omop_columns_for_storetime: 0
+  billing_code_dates:
+    omop:
+      condition_occurrence:
+        rows: 3833
+        dated_at_visit_start: 3806
+      observation:
+        rows: 882
+        dated_at_visit_start: 850
+      procedure_occurrence:
+        rows: 337
+        dated_at_visit_start: 0
+    histories_median_days_from_care_start_to_available: 6.114
+  lab_values_one_to_one:
+    rows: 97740
+    same_number: 86844
+    both_without_number: 10299
+    number_in_omop_only: 42
+    number_in_mimic_only: 0
+    different_number: 555
+    different_number_is_another_itemid_at_that_time: 555
+    without_standard_concept: 3142
+  detection_limit_results_R21:
+    histories_rows_with_value: 492
+    same_key_in_omop_without_value: 486
+  number_in_omop_only_examples:
+  - value: 0-2
+    value_as_number: 0.0
+    rows: 14
+  - value: '>300'
+    value_as_number: 300.0
+    rows: 7
+  - value: 3-5
+    value_as_number: 3.0
+    rows: 4
+  - value: '>50'
+    value_as_number: 50.0
+    rows: 3
+  - value: null
+    value_as_number: 0.0
+    rows: 3
+provenance:
+  histories_rows: 865650
+  histories_rows_with_source_table: 865650
+  histories_rows_with_source_key: 168384
+  histories_rows_with_rules: 865351
+  omop_columns_for_source_row: 0
